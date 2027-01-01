@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"log"
@@ -18,6 +17,7 @@ import (
 type recorded struct {
 	ID       string    `json:"id"`
 	Rev      int       `json:"rev"` // goes up with every save, so that two devices do not overwrite each other
+	By       string    `json:"by"`  // the page that saved it last: that page may save again even if it did not hear our answer
 	Opponent string    `json:"opponent"`
 	Side     string    `json:"side"`   // the owner's
 	Result   string    `json:"result"` // won, lost, draw, or empty
@@ -56,6 +56,7 @@ const (
 var (
 	errRev     = errors.New("this game was changed on another device")
 	errRequest = errors.New("the game is not complete")
+	idShape    = regexp.MustCompile(`^[a-z0-9]{12,40}$`)
 	dayShape   = regexp.MustCompile(`^\d{4}-\d\d-\d\d$`)
 )
 
@@ -107,10 +108,10 @@ func openRecorder(dir string, e, check *engine) (*recorder, error) {
 
 func (g *recorder) write(x *recorded) error { return writeFile(filepath.Join(g.dir, x.ID+".json"), x) }
 
-// save keeps a new game (no id) or the next version of one. New moves or another side end the old analysis.
+// save keeps a new game (rev 0, with the page's own id, so that sending it twice makes one game) or its next version. New moves or another side end the old analysis.
 func (g *recorder) save(x recorded) (recorded, error) {
 	x.Opponent = strings.TrimSpace(x.Opponent)
-	if x.Side != "sente" && x.Side != "gote" || !slices.Contains([]string{"", "won", "lost", "draw"}, x.Result) ||
+	if !idShape.MatchString(x.ID) || x.Side != "sente" && x.Side != "gote" || !slices.Contains([]string{"", "won", "lost", "draw"}, x.Result) ||
 		len([]rune(x.Opponent)) > 80 || !dayShape.MatchString(x.Date) || len(x.Moves) == 0 {
 		return recorded{}, errRequest
 	}
@@ -119,17 +120,17 @@ func (g *recorder) save(x recorded) (recorded, error) {
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if x.ID == "" {
+	old := g.byID[x.ID]
+	if old == nil {
+		if x.Rev != 0 {
+			return recorded{}, errNoGame
+		}
 		if len(g.byID) >= maxRecorded {
 			return recorded{}, errTooMany
 		}
-		x.ID, x.Rev, x.Created, x.Analysis = strings.ToLower(rand.Text()[:12]), 1, time.Now().UTC(), nil
+		x.Rev, x.Created, x.Analysis = 1, time.Now().UTC(), nil
 	} else {
-		old := g.byID[x.ID]
-		if old == nil {
-			return recorded{}, errNoGame
-		}
-		if old.Rev != x.Rev {
+		if old.Rev != x.Rev && (x.By == "" || x.By != old.By) {
 			return recorded{}, errRev
 		}
 		x.Rev, x.Created, x.Analysis = old.Rev+1, old.Created, old.Analysis

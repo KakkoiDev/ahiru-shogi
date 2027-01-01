@@ -270,7 +270,7 @@ async function recorder(options, name) {
   await page.reload(); await n(5); await idle()
   await shot(page, `${name}-recorder`); await fits(page, 'recorder')
   await page.click('#analyse')
-  await page.waitForFunction(() => /A mistake:/.test(document.getElementById('status').textContent), null, { timeout: 60000 }) // the last move
+  await page.waitForFunction(() => /A mistake:/.test(document.getElementById('status').textContent), null, { timeout: 40000 }).catch(async (e) => { throw new Error(`${await status(page)} | ${await page.locator('#advice').textContent()} | ${JSON.stringify(await games())}`, { cause: e }) }) // the last move
   assert.equal(await page.locator('#steps .wrong').count(), 1)
   await page.locator('#steps button').nth(4).click(); await page.waitForFunction(() => /A mistake:/.test(document.getElementById('status').textContent))
   await shot(page, `${name}-analysed`); await fits(page, 'analysis')
@@ -296,6 +296,12 @@ async function recorder(options, name) {
   await page.route('**/api/recorded/save', (r) => r.fulfill({ status: 503, body: 'away' }))
   await play(page, '8c8d'); await page.waitForFunction(() => /Not saved yet/.test(document.getElementById('status').textContent))
   await page.unroute('**/api/recorded/save'); await page.reload(); await n(2); await kept((g) => g.length === 1 && g[0].moves.length === 2)
+  // A new game is saved but the answer is lost: still one game after a reload, and the next move follows.
+  await idle(); await page.click('#record-new'); await n(0); await idle()
+  await page.route('**/api/recorded/save', async (r) => { await r.fetch(); await r.fulfill({ status: 503, body: 'lost' }) })
+  await play(page, '7g7f'); await page.waitForFunction(() => /Not saved yet/.test(document.getElementById('status').textContent))
+  await page.unroute('**/api/recorded/save'); await page.reload(); await n(1); await idle(); await play(page, '3c3d')
+  await kept((g) => g.length === 2 && g.some((x) => x.moves.join() === '7g7f,3c3d'))
   await page.context().close()
 }
 // Given positions: promotion, a drop, mate and an illegal move.

@@ -5,7 +5,8 @@ const WON = { won: 'you won', lost: 'you lost', draw: 'a draw' }
 const score = (n) => (n >= MATE ? 'you have a forced mate' : n <= -MATE ? 'your opponent has a forced mate' : `${n >= 0 ? '+' : '−'}${(Math.abs(n) / 100).toFixed(1)} for you`)
 
 export function make({ $, S, prefs, save, ask, show, run, draw, pretty, choose, finished, finish, wait, turnNow, newTurn, START, PAUSE }) {
-  const empty = () => ({ id: '', rev: 0, opponent: '', side: 'sente', result: '', date: today(), moves: [] })
+  const page = crypto.randomUUID()
+  const empty = () => ({ id: '', rev: 0, by: page, opponent: '', side: 'sente', result: '', date: today(), moves: [] })
   const other = (g) => g.opponent || 'an unnamed opponent'
 
   const record = {
@@ -22,7 +23,7 @@ export function make({ $, S, prefs, save, ask, show, run, draw, pretty, choose, 
       this.loading = false
       if (prefs.mode !== 'record') return
       const kept = this.games.find((g) => g.id === (draft ? draft.id : prefs.recorded))
-      this.game = draft ? { ...empty(), ...draft } : kept || empty()
+      this.game = draft ? { ...empty(), ...draft } : kept ? { ...kept, by: page } : empty() // a draft was sent before, maybe: it keeps its sender
       if (draft) this.keep()
       this.follow()
       return this.go(this.game.moves.length)
@@ -73,7 +74,8 @@ export function make({ $, S, prefs, save, ask, show, run, draw, pretty, choose, 
     /** Saves the newest state, one save after the other. Until the Mac has it, this browser keeps it. */
     keep() {
       const game = this.game
-      const plain = () => ({ id: game.id, rev: game.rev, opponent: game.opponent, side: game.side, result: game.result, date: game.date || today(), moves: game.moves })
+      game.id ||= crypto.randomUUID().replaceAll('-', '') // our own, so that a save sent twice is one game
+      const plain = () => ({ id: game.id, rev: game.rev, by: game.by, opponent: game.opponent, side: game.side, result: game.result, date: game.date || today(), moves: game.moves })
       prefs.draft = plain(); save()
       clearTimeout(this.timer)
       this.work = this.work.then(async () => {
@@ -87,18 +89,19 @@ export function make({ $, S, prefs, save, ask, show, run, draw, pretty, choose, 
           prefs.recorded = saved.id; save()
           this.games = [{ ...saved }, ...this.games.filter((g) => g.id !== saved.id)].sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? 1 : -1))
         } catch (error) {
-          if (/another device/.test(error.message)) { prefs.draft = null; save(); this.problem = 'This game was changed on another device. Your last change is not saved: open the game again below.' } else if (/no such game/.test(error.message)) { game.id = ''; game.rev = 0; this.timer = setTimeout(() => this.keep(), 500) } else { this.problem = `Not saved yet (${error.message}). This browser keeps it and tries again.`; this.timer = setTimeout(() => this.keep(), 5000) }
+          if (/another device/.test(error.message)) { prefs.draft = null; save(); this.problem = 'This game was changed on another device. Your last change is not saved: open the game again below.' } else if (/no such game/.test(error.message)) { game.rev = 0; this.timer = setTimeout(() => this.keep(), 500) } else { this.problem = `Not saved yet (${error.message}). This browser keeps it and tries again.`; this.timer = setTimeout(() => this.keep(), 5000) }
         }
         if (prefs.mode === 'record') draw()
       })
     },
-    async open(g) { await this.work; this.before = null; this.game = { ...g }; prefs.recorded = g.id; save(); this.follow(); await this.go(g.moves.length); $('status').scrollIntoView({ block: 'nearest' }) },
+    async open(g) { await this.work; this.before = null; this.game = { ...g, by: page }; prefs.recorded = g.id; save(); this.follow(); await this.go(g.moves.length); $('status').scrollIntoView({ block: 'nearest' }) },
     async fresh() { await this.work; if (prefs.draft && this.problem) { S.note = 'The game on the board is not saved yet. Wait for that first.'; return draw() } this.before = null; this.game = empty(); prefs.recorded = ''; save(); return this.go(0) },
     async remove() {
       const g = this.game
       if (!await choose('remove')) return
       await this.work
-      try { if (g.id) await ask('api/recorded/delete', { id: g.id }); clearTimeout(this.timer); this.games = this.games.filter((x) => x.id !== g.id); prefs.draft = null; prefs.recorded = ''; save(); this.game = empty(); this.before = null; await this.go(0); S.note = 'The game is deleted.' } catch (error) { S.note = `The game was not deleted (${error.message}).` }
+      try { if (g.id) await ask('api/recorded/delete', { id: g.id }).catch((error) => { if (!/no such game/.test(error.message)) throw error }); // never saved, or already gone
+        clearTimeout(this.timer); this.games = this.games.filter((x) => x.id !== g.id); prefs.draft = null; prefs.recorded = ''; save(); this.game = empty(); this.before = null; await this.go(0); S.note = 'The game is deleted.' } catch (error) { S.note = `The game was not deleted (${error.message}).` }
       draw()
     },
     async analyse() {

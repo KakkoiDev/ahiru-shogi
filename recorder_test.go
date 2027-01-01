@@ -13,10 +13,10 @@ func TestRecorder(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	g := testApp(t, dir, "").recorder
-	game := recorded{Opponent: " Ken ", Side: "sente", Date: "2027-01-02", Moves: []string{"7g7f", "3c3d", "6i7h", "2b8h+", "9g9f"}}
+	game := recorded{ID: "aaaabbbbcccc", By: "page", Opponent: " Ken ", Side: "sente", Date: "2027-01-02", Moves: []string{"7g7f", "3c3d", "6i7h", "2b8h+", "9g9f"}}
 	for name, bad := range map[string]func(*recorded){
 		"no moves": func(x *recorded) { x.Moves = nil }, "side": func(x *recorded) { x.Side = "both" }, "date": func(x *recorded) { x.Date = "today" },
-		"illegal": func(x *recorded) { x.Moves = []string{"2g2e"} }, "unknown": func(x *recorded) { x.ID = "../x" },
+		"gone": func(x *recorded) { x.Rev = 4 }, "illegal": func(x *recorded) { x.Moves = []string{"2g2e"} }, "unknown": func(x *recorded) { x.ID = "../x" },
 	} {
 		x := game
 		if bad(&x); true {
@@ -57,13 +57,17 @@ func TestRecorder(t *testing.T) {
 		t.Error("illegal answer:", err)
 	}
 	// Another name keeps the analysis, another move ends it, and an old version is refused.
-	x.Opponent = "Aya"
+	x.Opponent, x.By = "Aya", "other"
 	y, err := g.save(x)
 	if err != nil || y.Analysis == nil || y.Rev != 2 {
 		t.Fatalf("%+v %v", y, err)
 	}
-	if _, err := g.save(x); !errors.Is(err, errRev) {
-		t.Error("an old version:", err)
+	if _, err := g.save(game); !errors.Is(err, errRev) {
+		t.Error("an old version from another page:", err)
+	}
+	// The page that saved last did not hear the answer and sends it again: still one game, and the newest state.
+	if y, err = g.save(x); err != nil || y.Analysis == nil || y.Rev != 3 || len(g.list()) != 1 {
+		t.Errorf("sent again: %+v %v", y, err)
 	}
 	again, err := openRecorder(dir, g.engine, g.check)
 	if err != nil || len(again.list()) != 1 || again.list()[0].Opponent != "Aya" || again.list()[0].Analysis == nil {
