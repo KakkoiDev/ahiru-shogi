@@ -1,0 +1,26 @@
+{
+  "sente": [
+    {"move": "2g2f", "why": "Advance the rook pawn"},
+    {"move": "2f2e", "why": "Advance it again, making room for the rook"},
+    {"move": "2h2f", "why": "Float the rook behind its pawn"},
+    {"move": "9g9f", "why": "Open the edge for the bishop"},
+    {"move": "8h9g", "why": "Put the bishop on the edge"},
+    {"move": "3i4h", "why": "Bring the right silver beside the king"},
+    {"move": "7i6h", "why": "Bring the left silver beside the king"},
+    {"move": "6i7i", "why": "Spread the left gold"},
+    {"move": "4i3i", "why": "Spread the right gold"},
+    {"move": "5i5h", "why": "Raise the king between the silvers"}
+  ],
+  "gote": [
+    {"move": "8c8d", "why": "Advance the rook pawn"},
+    {"move": "8d8e", "why": "Advance it again, making room for the rook"},
+    {"move": "8b8d", "why": "Float the rook behind its pawn"},
+    {"move": "1c1d", "why": "Open the edge for the bishop"},
+    {"move": "2b1c", "why": "Put the bishop on the edge"},
+    {"move": "7a6b", "why": "Bring the right silver beside the king"},
+    {"move": "3a4b", "why": "Bring the left silver beside the king"},
+    {"move": "4a3a", "why": "Spread the left gold"},
+    {"move": "6a7a", "why": "Spread the right gold"},
+    {"move": "5a5b", "why": "Raise the king between the silvers"}
+  ]
+}

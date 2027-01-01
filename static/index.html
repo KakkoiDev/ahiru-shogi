@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ahiru trainer</title>
+<meta name="theme-color" content="#2f6f6a">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" type="module"></script>
+</head>
+<body>
+<header class="top">
+  <h1><span lang="ja">アヒル戦法</span> Ahiru trainer</h1>
+  <div class="seg" role="group" aria-label="Mode">
+    <button type="button" data-mode="learn">Learn the order</button>
+    <button type="button" data-mode="play">Play a game</button>
+  </div>
+</header>
+<main>
+  <section class="table" aria-label="Board">
+    <div class="hand" id="hand-top"></div>
+    <div id="board" class="board" role="group" aria-label="Shogi board"></div>
+    <div class="hand" id="hand-bottom"></div>
+  </section>
+  <section class="side">
+    <p id="status" class="status" role="status"></p>
+    <div id="advice" class="advice" hidden></div>
+    <div class="controls">
+      <label>You play <select id="side"><option value="sente">Sente (first)</option><option value="gote">Gote (second)</option></select></label>
+      <label id="level-box">Opponent <select id="level"><option value="gentle">Gentle</option><option value="easy">Easy</option><option value="club">Club</option><option value="strong">Strong</option></select></label>
+      <label class="check"><input type="checkbox" id="hints" checked> Show the next move</label>
+    </div>
+    <div class="buttons">
+      <button type="button" id="new" class="primary">Start again</button>
+      <button type="button" id="undo">Take back</button>
+      <button type="button" id="copy">Copy position</button>
+    </div>
+    <h2>Your ten moves</h2>
+    <ol id="steps" class="steps"></ol>
+    <details>
+      <summary>About the Duck</summary>
+      <p>A low, symmetric king shelter with a floating rook and an edge bishop. The castle (<span lang="ja">アヒル囲い</span>) is the king between two silvers, with the golds spread wide.</p>
+      <ul>
+        <li>Move the silvers before the golds.</li>
+        <li>Before every move, look for checks, captures and threats. The order is a practice template, not a script.</li>
+        <li>Once it is set, look for a safe rook swing or a counterattack on a weak file.</li>
+        <li>The exposed bishop and open files can invite early attacks.</li>
+      </ul>
+      <p><a href="https://www.shougi.jp/senpou/ahiru-senpou/" target="_blank" rel="noopener noreferrer">Opening reference (Japanese)</a>. Opponent: <a href="https://github.com/fairy-stockfish/Fairy-Stockfish" target="_blank" rel="noopener noreferrer">Fairy-Stockfish</a>, running on this Mac.</p>
+    </details>
+  </section>
+</main>
+<dialog id="promote" aria-labelledby="promote-title">
+  <h2 id="promote-title">Promote this piece?</h2>
+  <div class="buttons"><button type="button" value="+" class="primary">Promote</button><button type="button" value="">Keep as it is</button></div>
+</dialog>
+</body>
+</html>
