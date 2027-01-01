@@ -11,10 +11,13 @@
 <body>
 <header class="top">
   <h1><span lang="ja">アヒル戦法</span> Ahiru trainer</h1>
-  <div class="seg" role="group" aria-label="Mode">
-    <button type="button" data-mode="learn">Learn the order</button>
-    <button type="button" data-mode="play">Play a game</button>
-  </div>
+  <nav class="seg" aria-label="Training">
+    <button type="button" data-mode="learn">Order</button>
+    <button type="button" data-mode="lines">Lines</button>
+    <button type="button" data-mode="traps">Traps</button>
+    <button type="button" data-mode="mates">Mates</button>
+    <button type="button" data-mode="play">Play</button>
+  </nav>
 </header>
 <main>
   <section class="table" aria-label="Board">
@@ -23,27 +26,38 @@
     <div class="hand" id="hand-bottom"></div>
   </section>
   <section class="side">
+    <p id="title" class="title"></p>
     <p id="status" class="status" role="status"></p>
     <div id="advice" class="advice" hidden></div>
-    <div class="controls">
-      <label>You play <select id="side"><option value="sente">Sente (first)</option><option value="gote">Gote (second)</option></select></label>
-      <label id="level-box">Opponent <select id="level"><option value="gentle">Gentle</option><option value="easy">Easy</option><option value="club">Club</option><option value="strong">Strong</option></select></label>
-      <label class="check"><input type="checkbox" id="hints" checked> Show the next move</label>
-    </div>
     <div class="buttons">
-      <button type="button" id="new" class="primary">Start again</button>
+      <button type="button" id="next" class="primary">Next</button>
+      <button type="button" id="hint">Hint</button>
+      <button type="button" id="answer">Answer</button>
+      <button type="button" id="skip">Skip</button>
+      <button type="button" id="new">Start again</button>
       <button type="button" id="undo">Take back</button>
       <button type="button" id="copy">Copy position</button>
     </div>
-    <h2>Your ten moves</h2>
+    <div class="controls">
+      <label data-for="lines traps">Lesson <select id="lesson"></select></label>
+      <label data-for="mates">Length <select id="length"><option value="0">Any</option><option value="1">1 move</option><option value="2">2 moves</option><option value="3">3 moves</option></select></label>
+      <label data-for="mates" class="check"><input type="checkbox" id="hide"> Hide the length</label>
+      <label data-for="mates" class="check"><input type="checkbox" id="auto"> Next one by itself</label>
+      <label data-for="learn play">You play <select id="side"><option value="sente">Sente (first)</option><option value="gote">Gote (second)</option></select></label>
+      <label data-for="play">Opponent <select id="level"><option value="gentle">Gentle</option><option value="easy">Easy</option><option value="club">Club</option><option value="strong">Strong</option></select></label>
+      <label data-for="learn play" class="check"><input type="checkbox" id="hints"> Show the next move</label>
+    </div>
+    <h2 id="list-title"></h2>
     <ol id="steps" class="steps"></ol>
+    <p id="source" class="source" hidden></p>
     <details>
       <summary>About the Duck</summary>
-      <p>A low, symmetric king shelter with a floating rook and an edge bishop. The castle (<span lang="ja">アヒル囲い</span>) is the king between two silvers, with the golds spread wide.</p>
+      <p>In the lessons, Black is sente (first) and White is gote (second). The Duck is a low, symmetric king shelter with a floating rook and an edge bishop. The castle (<span lang="ja">アヒル囲い</span>) is the king between two silvers, with the golds spread wide.</p>
       <ul>
         <li>Move the silvers before the golds.</li>
         <li>Before every move, look for checks, captures and threats. The order is a practice template, not a script.</li>
         <li>Once it is set, look for a safe rook swing or a counterattack on a weak file.</li>
+        <li>It is a surprise weapon. The engine on this Mac rates the finished Duck a little behind, so you win by knowing its ideas better.</li>
         <li>The exposed bishop and open files can invite early attacks.</li>
       </ul>
       <p><a href="https://www.shougi.jp/senpou/ahiru-senpou/" target="_blank" rel="noopener noreferrer">Opening reference (Japanese)</a>. Opponent: <a href="https://github.com/fairy-stockfish/Fairy-Stockfish" target="_blank" rel="noopener noreferrer">Fairy-Stockfish</a>, running on this Mac.</p>

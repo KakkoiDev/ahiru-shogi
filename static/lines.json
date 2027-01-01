@@ -1,0 +1,425 @@
+[
+ {
+  "id": "static",
+  "title": "Against a static rook",
+  "intro": "Both sides push their rook pawns. You trade yours, float the rook and build the Duck.",
+  "source": "Wikipedia, after Yukawa 2015",
+  "url": "https://en.wikipedia.org/wiki/Duck_opening",
+  "start": [],
+  "moves": [
+   {
+    "move": "2g2f",
+    "why": "Advance the rook pawn."
+   },
+   {
+    "move": "8c8d",
+    "why": "White does the same."
+   },
+   {
+    "move": "2f2e",
+    "why": "Advance again."
+   },
+   {
+    "move": "8d8e",
+    "why": "This is the Double Wing opening."
+   },
+   {
+    "move": "9g9f",
+    "why": "Unusual: you guard against 8f with the bishop, not with a gold."
+   },
+   {
+    "move": "4a3b",
+    "why": "White's gold protects the bishop's head at 2c."
+   },
+   {
+    "move": "8h9g",
+    "why": "The peeping bishop. It guards 8f and attacks 5c."
+   },
+   {
+    "move": "7a6b",
+    "why": "White must protect 5c, and the silver does it naturally."
+   },
+   {
+    "move": "2e2d",
+    "why": "Now trade the rook pawn, to have a pawn in hand."
+   },
+   {
+    "move": "2c2d",
+    "why": "White takes."
+   },
+   {
+    "move": "2h2d",
+    "why": "Take back. You threaten to drop a pawn on 2c."
+   },
+   {
+    "move": "P*2c",
+    "why": "White has to block there."
+   },
+   {
+    "move": "2d2f",
+    "why": "Back to the sixth rank, where the rook protects the bishop against an edge attack."
+   },
+   {
+    "move": "5a4a",
+    "why": "White's king leaves the side where the rooks will fight."
+   },
+   {
+    "move": "7i6h",
+    "why": "One leg of the Duck."
+   },
+   {
+    "move": "3a4b",
+    "why": "White builds a Crab castle."
+   },
+   {
+    "move": "3i4h",
+    "why": "The other leg."
+   },
+   {
+    "move": "6a5b",
+    "why": "White closes up the centre."
+   },
+   {
+    "move": "6i7i",
+    "why": "Spread the left gold."
+   },
+   {
+    "move": "3c3d",
+    "why": "White opens the bishop's diagonal. From now on, watch the square 4d."
+   },
+   {
+    "move": "4i3i",
+    "why": "Spread the right gold."
+   },
+   {
+    "move": "1c1d",
+    "why": "White makes a quiet move."
+   },
+   {
+    "move": "5i5h",
+    "why": "The Duck is complete. Your camp has few holes for a dropped rook, so look for a rook trade."
+   }
+  ]
+ },
+ {
+  "id": "fourth",
+  "title": "Against a fourth-file rook",
+  "intro": "White closes the bishop diagonal and plays a ranging rook. Build the whole Duck.",
+  "start": [],
+  "moves": [
+   {
+    "move": "2g2f",
+    "why": "Advance the rook pawn."
+   },
+   {
+    "move": "3c3d",
+    "why": "White opens the bishop's diagonal."
+   },
+   {
+    "move": "2f2e",
+    "why": "Advance again."
+   },
+   {
+    "move": "2b3c",
+    "why": "The bishop guards 2d, so you cannot trade the pawn there."
+   },
+   {
+    "move": "9g9f",
+    "why": "Make room on the edge for your bishop."
+   },
+   {
+    "move": "9c9d",
+    "why": "White answers on the edge."
+   },
+   {
+    "move": "3i4h",
+    "why": "The first leg of the Duck."
+   },
+   {
+    "move": "3a3b",
+    "why": "White brings a silver towards the centre."
+   },
+   {
+    "move": "2h2f",
+    "why": "The floating rook. From here it guards the whole sixth rank."
+   },
+   {
+    "move": "4c4d",
+    "why": "White closes the diagonal: a sign of a ranging rook."
+   },
+   {
+    "move": "5i5h",
+    "why": "The king goes between where the silvers will stand."
+   },
+   {
+    "move": "8b4b",
+    "why": "The fourth-file rook."
+   },
+   {
+    "move": "8h9g",
+    "why": "The peeping bishop, aimed at 5c. The floating rook protects the squares in front of it."
+   },
+   {
+    "move": "5a6b",
+    "why": "White's king heads for the other side."
+   },
+   {
+    "move": "7i6h",
+    "why": "The second leg."
+   },
+   {
+    "move": "4a5b",
+    "why": "White builds a Mino castle."
+   },
+   {
+    "move": "6i7i",
+    "why": "The first foot, spread wide."
+   },
+   {
+    "move": "6b7b",
+    "why": "White's king goes further."
+   },
+   {
+    "move": "4i3i",
+    "why": "The Duck is set. Next you choose where the rook swings."
+   }
+  ],
+  "source": "ShogiNote",
+  "url": "https://gamenotes.jp/shogi/other/ahiru"
+ },
+ {
+  "id": "edge",
+  "title": "Swing to the eighth file, then hit the edge",
+  "intro": "The Duck is set against a Mino castle. Move the rook over to White's king.",
+  "start": [
+   "2g2f",
+   "3c3d",
+   "2f2e",
+   "2b3c",
+   "9g9f",
+   "9c9d",
+   "3i4h",
+   "3a3b",
+   "2h2f",
+   "4c4d",
+   "5i5h",
+   "8b4b",
+   "8h9g",
+   "5a6b",
+   "7i6h",
+   "4a5b",
+   "6i7i",
+   "6b7b",
+   "4i3i"
+  ],
+  "moves": [
+   {
+    "move": "7b8b",
+    "why": "White's king goes into the castle."
+   },
+   {
+    "move": "2f5f",
+    "why": "The rook slides along the open sixth rank and looks at 5c."
+   },
+   {
+    "move": "6a6b",
+    "why": "White protects 5c with a gold."
+   },
+   {
+    "move": "8g8f",
+    "why": "Start on the eighth file, in front of the king."
+   },
+   {
+    "move": "7a7b",
+    "why": "White completes the castle."
+   },
+   {
+    "move": "8f8e",
+    "why": "Clear 8f for the rook."
+   },
+   {
+    "move": "3b4c",
+    "why": "White's silver comes to the centre."
+   },
+   {
+    "move": "5f8f",
+    "why": "The rook faces the king."
+   },
+   {
+    "move": "6b6a",
+    "why": "White tidies the gold."
+   },
+   {
+    "move": "8e8d",
+    "why": "Offer the pawn."
+   },
+   {
+    "move": "8c8d",
+    "why": "White takes."
+   },
+   {
+    "move": "8f8d",
+    "why": "Take back with check."
+   },
+   {
+    "move": "P*8c",
+    "why": "White blocks and hits the rook."
+   },
+   {
+    "move": "8d8e",
+    "why": "Stay close: from here the rook can also reach the ninth file."
+   },
+   {
+    "move": "4b2b",
+    "why": "Your rook left the second file, so White goes there. You need to be faster."
+   },
+   {
+    "move": "9f9e",
+    "why": "Open the edge."
+   },
+   {
+    "move": "9d9e",
+    "why": "White takes."
+   },
+   {
+    "move": "P*9c",
+    "why": "Lure the lance forward."
+   },
+   {
+    "move": "9a9c",
+    "why": "White takes."
+   },
+   {
+    "move": "9g7e",
+    "why": "The bishop hits the lance on 9c, and the rook can join on the ninth file."
+   }
+  ],
+  "source": "ShogiNote",
+  "url": "https://gamenotes.jp/shogi/other/ahiru"
+ },
+ {
+  "id": "second",
+  "title": "When White comes to the second file early",
+  "intro": "White prepares to attack the file your rook guards. Do not swing yet: defend first.",
+  "start": [
+   "2g2f",
+   "3c3d",
+   "2f2e",
+   "2b3c",
+   "9g9f",
+   "9c9d",
+   "3i4h",
+   "3a3b",
+   "2h2f",
+   "4c4d",
+   "5i5h",
+   "8b4b",
+   "8h9g",
+   "5a6b",
+   "7i6h",
+   "4a5b",
+   "6i7i",
+   "6b7b",
+   "4i3i"
+  ],
+  "moves": [
+   {
+    "move": "3b4c",
+    "why": "The silver clears the way for the rook."
+   },
+   {
+    "move": "3i3h",
+    "why": "Leave the perfect shape: the gold protects 2g and 2h."
+   },
+   {
+    "move": "4b2b",
+    "why": "The rook arrives before you have attacked."
+   },
+   {
+    "move": "2f2h",
+    "why": "Pull the rook back. Gold and rook hold the file together."
+   },
+   {
+    "move": "2c2d",
+    "why": "White opens the file."
+   },
+   {
+    "move": "2e2d",
+    "why": "Take."
+   },
+   {
+    "move": "3c2d",
+    "why": "The bishop takes back."
+   },
+   {
+    "move": "P*2e",
+    "why": "Push the bishop away with the pawn you won."
+   },
+   {
+    "move": "2d3c",
+    "why": "It has to go back, and your second file is safe."
+   }
+  ],
+  "source": "ShogiNote",
+  "url": "https://gamenotes.jp/shogi/other/ahiru"
+ },
+ {
+  "id": "swing",
+  "title": "The swing that forces a trade",
+  "intro": "The Duck likes trades of big pieces. This manoeuvre with rook and bishop brings one about.",
+  "source": "Hibitonshi (Japanese)",
+  "url": "https://hibitonshi.com/2018-08-31-200000/",
+  "start": [
+   "2g2f",
+   "3c3d",
+   "2f2e",
+   "2b3c",
+   "2h2f",
+   "8c8d",
+   "9g9f",
+   "8d8e",
+   "8h9g",
+   "7a6b",
+   "5i5h",
+   "4a3b",
+   "3i4h",
+   "3a4b",
+   "7i6h",
+   "6a5b",
+   "6i7i",
+   "5a4a",
+   "4i3i",
+   "1c1d"
+  ],
+  "moves": [
+   {
+    "move": "2f3f",
+    "why": "Attack the pawn on 3d."
+   },
+   {
+    "move": "8b8d",
+    "why": "White's rook protects it from the side."
+   },
+   {
+    "move": "9g7e",
+    "why": "Hit that rook."
+   },
+   {
+    "move": "8d7d",
+    "why": "It steps aside and attacks your bishop."
+   },
+   {
+    "move": "3f7f",
+    "why": "The rook protects the bishop. Now 6f with the bishop is threatened."
+   },
+   {
+    "move": "1d1e",
+    "why": "Suppose White does not notice."
+   },
+   {
+    "move": "7e6f",
+    "why": "Bishops and rooks now face each other. A trade cannot be avoided."
+   }
+  ]
+ }
+]

@@ -1,0 +1,256 @@
+[
+ {
+  "id": "pawn-trade",
+  "kind": "trap",
+  "title": "The pawn trade that comes too early",
+  "side": "sente",
+  "moves": [
+   "2g2f",
+   "8c8d",
+   "2f2e",
+   "8d8e",
+   "2h2f",
+   "8e8f",
+   "8g8f",
+   "8b8f"
+  ],
+  "ask": "White just took on 8f, as in every Double Wing game. What is different here?",
+  "good": [
+   "2f8f"
+  ],
+  "mistake": "7g7f",
+  "learned": "Your floating rook guards the whole sixth rank, so White's rook was simply there to be taken.",
+  "after": [
+   "P*8b"
+  ]
+ },
+ {
+  "id": "no-pawn-drop",
+  "kind": "trap",
+  "title": "The missing pawn on 2c",
+  "side": "sente",
+  "moves": [
+   "2g2f",
+   "8c8d",
+   "2f2e",
+   "8d8e",
+   "9g9f",
+   "4a3b",
+   "8h9g",
+   "7a6b",
+   "2e2d",
+   "2c2d",
+   "2h2d",
+   "6a5b"
+  ],
+  "ask": "After the trade White built the castle and did not block the second file. Punish it.",
+  "good": [
+   "P*2c"
+  ],
+  "mistake": "7i6h",
+  "learned": "The bishop cannot get away from the pawn. That is why White has to drop a pawn on 2c straight after the trade.",
+  "after": [
+   "1c1d",
+   "2c2b+",
+   "3a2b"
+  ]
+ },
+ {
+  "id": "bishop-head",
+  "kind": "trap",
+  "title": "The bishop's head without a guard",
+  "side": "sente",
+  "moves": [
+   "2g2f",
+   "3a4b",
+   "2f2e",
+   "8c8d",
+   "2h2f",
+   "4a5b"
+  ],
+  "ask": "White's gold and silver both went to the centre. What did they leave behind?",
+  "good": [
+   "2e2d"
+  ],
+  "mistake": "3i4h",
+  "learned": "Nothing protects 2c, so the rook breaks in. A gold on 3b is what usually stops this.",
+  "after": [
+   "2c2d",
+   "2f2d",
+   "P*2c",
+   "2d2c+"
+  ]
+ },
+ {
+  "id": "open-5c",
+  "kind": "trap",
+  "title": "The open door on 5c",
+  "side": "sente",
+  "moves": [
+   "2g2f",
+   "8c8d",
+   "2f2e",
+   "8d8e",
+   "9g9f",
+   "4a3b",
+   "8h9g",
+   "7a7b"
+  ],
+  "ask": "White's silver went to 7b. Your bishop on 9g looks along a long diagonal. Where does it end?",
+  "good": [
+   "9g5c+",
+   "2e2d"
+  ],
+  "mistake": "7i6h",
+  "learned": "The peeping bishop attacks 5c. Unless White protects it, usually with a silver on 6b, you take a pawn and get a horse.",
+  "after": []
+ },
+ {
+  "id": "force-trade",
+  "kind": "trap",
+  "title": "Force the trade",
+  "side": "sente",
+  "moves": [
+   "2g2f",
+   "3c3d",
+   "2f2e",
+   "2b3c",
+   "2h2f",
+   "8c8d",
+   "9g9f",
+   "8d8e",
+   "8h9g",
+   "7a6b",
+   "5i5h",
+   "4a3b",
+   "3i4h",
+   "3a4b",
+   "7i6h",
+   "6a5b",
+   "6i7i",
+   "5a4a",
+   "4i3i",
+   "1c1d",
+   "2f3f",
+   "8b8d",
+   "9g7e",
+   "8d7d",
+   "3f7f",
+   "1d1e"
+  ],
+  "ask": "White played on the edge instead of dealing with your threat. Carry it out.",
+  "good": [
+   "7e6f"
+  ],
+  "mistake": "5g5f",
+  "learned": "A trade of big pieces suits the Duck: its spread golds leave few squares for a dropped rook.",
+  "after": [
+   "3c6f",
+   "7f7d",
+   "7c7d",
+   "6g6f"
+  ]
+ },
+ {
+  "id": "bishop-4d",
+  "kind": "gotcha",
+  "title": "The bishop looks at your rook: 4d",
+  "side": "sente",
+  "moves": [
+   "2g2f",
+   "3c3d",
+   "2f2e",
+   "4a3b",
+   "2h2f",
+   "8c8d",
+   "9g9f",
+   "8d8e",
+   "8h9g",
+   "2b4d"
+  ],
+  "ask": "Your next Duck move would be 3i–4h. White just played 2b–4d. What now?",
+  "good": [
+   "2f2h",
+   "2f5f",
+   "2f7f",
+   "2f4f",
+   "2f3f"
+  ],
+  "mistake": "3i4h",
+  "learned": "From 4d the bishop sees 3e and then 2f. This is the most common way to lose the floating rook. Once White's diagonal is open, check 4d before every move.",
+  "after": []
+ },
+ {
+  "id": "bishop-3e",
+  "kind": "gotcha",
+  "title": "The bishop from the edge: 3e",
+  "side": "sente",
+  "moves": [
+   "2g2f",
+   "1c1d",
+   "2f2e",
+   "2b1c",
+   "2h2f",
+   "1c3e"
+  ],
+  "ask": "White copies your edge bishop, and it attacks two things at once. Find the one move that answers both.",
+  "good": [
+   "2f5f"
+  ],
+  "mistake": "2f2h",
+  "learned": "3e attacks the rook on 2f and also the pawn on 5g. On 5f the rook is safe and stands in the way.",
+  "after": []
+ },
+ {
+  "id": "edge-push",
+  "kind": "gotcha",
+  "title": "A pawn towards your bishop's head",
+  "side": "sente",
+  "moves": [
+   "2g2f",
+   "9c9d",
+   "2f2e",
+   "4a3b",
+   "2h2f",
+   "3c3d",
+   "9g9f",
+   "7a6b",
+   "8h9g",
+   "9d9e"
+  ],
+  "ask": "White pushes on the edge where your bishop stands. Can you just go on with 3i–4h?",
+  "good": [
+   "9f9e"
+  ],
+  "mistake": "3i4h",
+  "learned": "Take it. If you wait, White takes on 9f and the pawn attacks your bishop from the front, where it cannot hit back.",
+  "after": []
+ },
+ {
+  "id": "gote-rook",
+  "kind": "gotcha",
+  "title": "As gote: the same diagonal",
+  "side": "gote",
+  "moves": [
+   "7g7f",
+   "8c8d",
+   "9g9f",
+   "8d8e",
+   "3i4h",
+   "8b8d",
+   "8h6f"
+  ],
+  "ask": "You have the second-player Duck. Your next move would be 1c–1d. Look at the board first.",
+  "good": [
+   "8d8c",
+   "8d8b",
+   "8d5d",
+   "8d7d",
+   "8d6d",
+   "8d2d"
+  ],
+  "mistake": "1c1d",
+  "learned": "6f is the mirror of 4d: from there Black's bishop sees 7e and then your rook on 8d.",
+  "after": []
+ }
+]

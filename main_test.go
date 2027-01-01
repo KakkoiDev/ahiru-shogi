@@ -24,21 +24,21 @@ func testEngine(t *testing.T) *engine {
 func TestPositionsAndRules(t *testing.T) {
 	t.Parallel()
 	e := testEngine(t)
-	p, err := e.position(nil)
+	p, err := e.position("", nil)
 	if err != nil || len(p.Legal) != 30 || p.Check {
 		t.Fatalf("start: %+v %v", p, err)
 	}
 	for _, bad := range [][]string{{"2g2e"}, {"2g2f", "2g2f"}, {"quit"}, {"2g2f\nquit"}} {
-		if _, err := e.position(bad); !errors.Is(err, errIllegal) {
+		if _, err := e.position("", bad); !errors.Is(err, errIllegal) {
 			t.Errorf("%q: %v", bad, err)
 		}
 	}
 	// A bishop trade leaves both with a bishop to drop; the next move is a check.
-	p, err = e.position([]string{"7g7f", "3c3d", "8h2b+", "3a2b"})
+	p, err = e.position("", []string{"7g7f", "3c3d", "8h2b+", "3a2b"})
 	if err != nil || !slices.Contains(p.Legal, "B*5e") || !strings.Contains(p.SFEN, " b Bb ") {
 		t.Fatalf("hands: %+v %v", p, err)
 	}
-	p, err = e.position([]string{"7g7f", "4c4d", "8h4d", "5a5b", "4d5c+"})
+	p, err = e.position("", []string{"7g7f", "4c4d", "8h4d", "5a5b", "4d5c+"})
 	if err != nil || !p.Check {
 		t.Fatalf("check: %+v %v", p, err)
 	}
@@ -61,7 +61,7 @@ func TestAhiruOrder(t *testing.T) {
 	for i := range steps["sente"] {
 		moves = append(moves, steps["sente"][i].Move, steps["gote"][i].Move)
 	}
-	p, err := e.position(moves)
+	p, err := e.position("", moves)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,19 +98,19 @@ func TestEngineRepliesAndAdvice(t *testing.T) {
 		if err != nil {
 			t.Fatal(name, err)
 		}
-		if _, err := e.position([]string{"2g2f", m}); err != nil {
+		if _, err := e.position("", []string{"2g2f", m}); err != nil {
 			t.Errorf("%s played %s: %v", name, m, err)
 		}
 	}
 	// Gote's bishop has just taken a promoted foothold by the rook: an edge-pawn push ignores it.
-	a, err := e.advise([]string{"7g7f", "3c3d", "6i7h", "2b8h+"}, "9g9f")
+	a, err := e.advise([]string{"7g7f", "3c3d", "6i7h", "2b8h+"}, "9g9f", 400)
 	if err != nil || a.Best != "7i8h" && a.Best != "7h8h" || a.Loss < 500 {
 		t.Errorf("ignored threat: %+v %v", a, err)
 	}
 	// A killed engine comes back.
 	_ = e.cmd.Process.Kill()
-	_, _ = e.position(nil)
-	if _, err := e.position(nil); err != nil {
+	_, _ = e.position("", nil)
+	if _, err := e.position("", nil); err != nil {
 		t.Error("no recovery:", err)
 	}
 }

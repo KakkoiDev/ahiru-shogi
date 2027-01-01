@@ -30,13 +30,19 @@ var levels = map[string]level{
 }
 
 type request struct {
-	Moves []string `json:"moves"`
-	Level string   `json:"level"`
-	Move  string   `json:"move"`
+	Moves  []string `json:"moves"`
+	Level  string   `json:"level"`
+	Move   string   `json:"move"`
+	Puzzle int      `json:"puzzle"`
+	Mirror bool     `json:"mirror"` // the puzzle with left and right exchanged
 }
 
 func handler(e *engine, login string) http.Handler {
 	static, err := fs.Sub(files, "static")
+	if err != nil {
+		log.Fatal(err)
+	}
+	puzzles, err := loadPuzzles()
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -63,7 +69,7 @@ func handler(e *engine, login string) http.Handler {
 			_ = json.NewEncoder(w).Encode(out)
 		})
 	}
-	api("/api/position", func(q request) (any, error) { return e.position(q.Moves) })
+	api("/api/position", func(q request) (any, error) { return e.position("", q.Moves) })
 	api("/api/reply", func(q request) (any, error) {
 		l, ok := levels[q.Level]
 		if !ok {
@@ -72,7 +78,30 @@ func handler(e *engine, login string) http.Handler {
 		m, err := e.reply(q.Moves, l.skill, l.ms)
 		return map[string]string{"move": m}, err
 	})
-	api("/api/advice", func(q request) (any, error) { return e.advise(q.Moves, q.Move) })
+	api("/api/advice", func(q request) (any, error) { return e.advise(q.Moves, q.Move, 400) })
+	// A puzzle after the solver's last move: is it still a forced mate, and what does the defence play?
+	api("/api/mate", func(q request) (any, error) {
+		p, ok := puzzles[q.Puzzle]
+		if !ok {
+			return nil, errIllegal
+		}
+		return e.judge(p.view(q.Mirror), q.Moves)
+	})
+	api("/api/mate/view", func(q request) (any, error) {
+		p, ok := puzzles[q.Puzzle]
+		if !ok {
+			return nil, errIllegal
+		}
+		return e.position(p.view(q.Mirror).SFEN, q.Moves)
+	})
+	api("/api/mate/line", func(q request) (any, error) {
+		p, ok := puzzles[q.Puzzle]
+		if !ok {
+			return nil, errIllegal
+		}
+		line, err := e.solve(p.view(q.Mirror), q.Moves)
+		return map[string]any{"line": line}, err
+	})
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if login != "" && r.Header.Get("Tailscale-User-Login") != login {
@@ -92,7 +121,16 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:8769", "where to listen")
 	path := flag.String("engine", filepath.Join(home, "Code/ahiru/bin/fairy-stockfish"), "the Fairy-Stockfish program")
 	local := flag.Bool("local", false, "no Tailscale sign-in check (tests on this Mac only)")
+	mineOut := flag.String("mine", "", "make puzzles from new engine games, write them to this file, and stop")
+	games := flag.Int("games", 400, "with -mine: how many games")
+	limit := flag.Duration("for", 50*time.Second, "with -mine: start no new game after this long")
 	flag.Parse()
+	if *mineOut != "" {
+		if err := mine(*path, *mineOut, *games, *limit); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	login := os.Getenv("TAILSCALE_LOGIN")
 	if *local {
 		login = ""
