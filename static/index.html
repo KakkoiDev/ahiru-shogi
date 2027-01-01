@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-site="https://kakkoidev.github.io/ahiru/">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ahiru trainer</title>
@@ -21,6 +21,7 @@
     <button type="button" data-mode="history">History</button>
   </nav>
 </header>
+<p id="broken" class="advice broken" hidden>The engine cannot run in this browser. Update it, or leave private browsing, and load the page again.</p>
 <main>
   <section class="table" aria-label="Board">
     <div class="hand" id="hand-top"></div>
@@ -46,7 +47,7 @@
     <div id="invite" class="invite" hidden>
       <label for="link">Invite link</label>
       <div class="buttons"><input id="link" readonly><button type="button" id="share" class="primary">Copy link</button></div>
-      <p>Whoever has this link plays the other side. It opens only this game, on a device that can reach this Mac over Tailscale.</p>
+      <p id="reach"></p>
     </div>
     <div class="controls">
       <label data-for="lines traps">Lesson <select id="lesson"></select></label>
@@ -54,9 +55,10 @@
       <label data-for="mates" class="check"><input type="checkbox" id="hide"> Hide the length</label>
       <label data-for="mates" class="check"><input type="checkbox" id="auto"> Next one by itself</label>
       <label data-for="friends">New game as <select id="friend-side"><option value="random">Either side</option><option value="sente">Sente (first)</option><option value="gote">Gote (second)</option></select></label>
+      <label data-for="friends" data-server>Link works <select id="friend-where"><option value="tailnet">on your Tailscale network</option><option value="public">for anyone (public page)</option></select></label>
       <button type="button" data-for="friends" id="friend-new">Create a game</button>
       <label data-for="history">Show <select id="filter"><option value="">Everything</option><option value="friends">Games with friends</option><option value="play">Games with the engine</option><option value="mate">Mates</option><option value="trap">Traps</option><option value="line">Lines</option><option value="learn">Order</option></select></label>
-      <a data-for="history" href="/api/export" download="ahiru-history.json">Download everything</a>
+      <a data-for="history" id="export" href="/api/export" download="ahiru-history.json">Download everything</a>
       <label data-for="learn play">You play <select id="side"><option value="sente">Sente (first)</option><option value="gote">Gote (second)</option></select></label>
       <label data-for="play">Opponent <select id="level"><option value="gentle">Gentle</option><option value="easy">Easy</option><option value="club">Club</option><option value="strong">Strong</option></select></label>
       <label data-for="learn play" class="check"><input type="checkbox" id="hints"> Show the next move</label>
@@ -65,6 +67,7 @@
     <ol id="steps" class="steps"></ol>
     <div id="rows" class="rows"></div>
     <p id="source" class="source" hidden></p>
+    <p id="where-kept" class="source"></p>
     <details>
       <summary>About the Duck</summary>
       <p>In the lessons, Black is sente (first) and White is gote (second). The Duck is a low, symmetric king shelter with a floating rook and an edge bishop. The castle (<span lang="ja">アヒル囲い</span>) is the king between two silvers, with the golds spread wide.</p>
@@ -72,10 +75,10 @@
         <li>Move the silvers before the golds.</li>
         <li>Before every move, look for checks, captures and threats. The order is a practice template, not a script.</li>
         <li>Once it is set, look for a safe rook swing or a counterattack on a weak file.</li>
-        <li>It is a surprise weapon. The engine on this Mac rates the finished Duck a little behind, so you win by knowing its ideas better.</li>
+        <li>It is a surprise weapon. The engine rates the finished Duck a little behind, so you win by knowing its ideas better.</li>
         <li>The exposed bishop and open files can invite early attacks.</li>
       </ul>
-      <p><a href="https://www.shougi.jp/senpou/ahiru-senpou/" target="_blank" rel="noopener noreferrer">Opening reference (Japanese)</a>. Opponent: <a href="https://github.com/fairy-stockfish/Fairy-Stockfish" target="_blank" rel="noopener noreferrer">Fairy-Stockfish</a>, running on this Mac.</p>
+      <p><a href="https://www.shougi.jp/senpou/ahiru-senpou/" target="_blank" rel="noopener noreferrer">Opening reference (Japanese)</a>. Opponent: <a href="https://github.com/fairy-stockfish/Fairy-Stockfish" target="_blank" rel="noopener noreferrer">Fairy-Stockfish</a> (GPL-3.0). <a href="https://github.com/KakkoiDev/ahiru" target="_blank" rel="noopener noreferrer">Source code</a>.</p>
     </details>
   </section>
 </main>

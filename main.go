@@ -226,7 +226,11 @@ func (a *app) handler() http.Handler {
 		h.Set("Cache-Control", "no-cache")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer") // the invite link is a key
-		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		connect := "'self'"
+		if a.owner(r) {
+			connect += " wss:" // a public game finds the other player through public relays
+		}
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src "+connect+"; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 		http.NewCrossOriginProtection().Handler(mux).ServeHTTP(w, r)
 	})
 }

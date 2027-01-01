@@ -1,7 +1,13 @@
 # Ahiru trainer
 
-Learn the Duck shogi opening (アヒル戦法) and play it against Fairy-Stockfish on this Mac.
-Open it from App Home, or at port 8447 of this Mac's Tailscale address. Only the owner's Tailscale account gets in.
+Learn the Duck shogi opening (アヒル戦法) and play it against Fairy-Stockfish, or against a friend.
+
+There are two ways to run it, from the same files:
+
+- **Public page**: https://kakkoidev.github.io/ahiru/. Everything runs in your browser, the engine too, and your history
+  stays there.
+- **Your own server**: a small Go program behind `tailscale serve`. Only the owner's Tailscale account gets in, and the
+  history of all your devices is kept in one place.
 
 - **Order**: your ten moves as sente or gote, with or without hints.
 - **Lines**: five known continuations with the reason for each move. `static/lines.json` names each source.
@@ -9,13 +15,17 @@ Open it from App Home, or at port 8447 of this Mac's Tailscale address. Only the
 - **Mates**: proven puzzles from engine games that begin with the Duck (`static/puzzles.json`). Every move gives check,
   and any move that still mates in time is right.
 - **Play**: a game at four strengths. The next Duck move is marked, with a warning when it ignores a threat.
-- **Friends**: a game with a person. The invite link is the other seat: it opens that one game and nothing else, for
-  anyone who has it and can reach this Mac over Tailscale.
+- **Friends**: a game with a person, by invite link. The link is the other seat. Your own server offers two kinds:
+  - *on your Tailscale network*: the server keeps the game. The link opens that one game and nothing else, for anyone
+    who has it and can reach the server.
+  - *for anyone*: the link opens the public page, and the two browsers talk directly
+    ([p2p-core](https://github.com/KakkoiDev/p2p-core), found through public relays). Each side checks the other's moves.
+    Moves cross while both have the game open. Some mobile and office networks block direct links.
 - **History**: every game and training, with wrong tries, hints and times. Step through them, or download it all.
 
 ## What is kept
 
-In `~/Library/Application Support/Ahiru` (`-data`), readable by the Mac's user only:
+On the public page: in your browser only. On your own server: in `~/Library/Application Support/Ahiru` (`-data`), readable by the server's user only:
 
 - `records.jsonl`: one event a line (`start`, `move`, `reply`, `undo`, `hint`, `answer`, `level`, `end`), grouped by
   `session`. In a `move`, `ok: false` is a wrong try. Nothing is rewritten.
@@ -29,6 +39,8 @@ In `~/Library/Application Support/Ahiru` (`-data`), readable by the Mac's user o
 ./build-engine.sh                 # once: builds Fairy-Stockfish from its release tag into bin/
 go test ./...                     # rules, the move order, engine replies, sign-in
 go build -o bin/ahiru . && node e2e.mjs   # browser test (uses Minimaton's Playwright)
+node e2e-pages.mjs --relays        # the public page, with its engine compared to the server's
+node build-pages.mjs              # the public page alone, into _site/; a push to main publishes it
 bin/ahiru -local -addr 127.0.0.1:18769    # a copy without the Tailscale sign-in
 ```
 
@@ -36,7 +48,10 @@ The tests prove every puzzle again, and check with the engine that each trap's a
 To make a new puzzle set: `bin/ahiru -mine static/puzzles.json -games 100000 -for 3m`. That changes the puzzle numbers,
 which saved progress uses.
 
-After a change, build and restart it from App Home (Stop, then Start).
+The engine is the rulebook: legal moves, check and mate come from it (`engine.go`; `static/engine.js` in the browser). The move order is `static/steps.json`.
 
-The engine is the rulebook: legal moves, check and mate come from it (`engine.go`). The move order is `static/steps.json`.
-Fairy-Stockfish is GPL-3.0 and is not part of this repository. Check its licence before distributing a build.
+## Licence
+
+GPL-3.0 (`LICENSE`), because the public page includes the browser build of
+[Fairy-Stockfish](https://github.com/fairy-stockfish/fairy-stockfish.wasm) (`pages/engine`). p2p-core is MIT
+(`static/vendor/p2p-core`).

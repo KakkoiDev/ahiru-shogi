@@ -1,0 +1,132 @@
+// Browser test of the public site: node e2e-pages.mjs [--relays] [screenshot folder]. Builds _site/, serves it under
+// /ahiru/ as GitHub Pages does, and compares its engine with the app's. --relays also plays over the real public relays.
+import { createRequire } from 'node:module'
+import { spawn } from 'node:child_process'
+import { createServer } from 'node:http'
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { extname } from 'node:path'
+import assert from 'node:assert/strict'
+const require = createRequire((process.env.PLAYWRIGHT || `${homedir()}/Code/minimaton/main/e2e`) + '/x.js')
+const { chromium } = require('playwright')
+await import('./build-pages.mjs')
+const relays = process.argv.includes('--relays'), shots = process.argv.slice(2).find((a) => a !== '--relays')
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' }
+const site = createServer((q, r) => {
+  const path = new URL(q.url, 'http://x').pathname
+  try {
+    if (!path.startsWith('/ahiru/')) throw new Error('outside the site')
+    const file = path === '/ahiru/' ? '/index.html' : path.slice(6), body = readFileSync(`_site${file}`)
+    r.writeHead(200, { 'Content-Type': types[extname(file)] || 'text/plain' }); r.end(body)
+  } catch { r.writeHead(404); r.end() }
+}).listen(18790, '127.0.0.1')
+const SITE = 'http://127.0.0.1:18790/ahiru/', APP = 'http://127.0.0.1:18791/'
+const app = spawn(process.env.AHIRU || 'bin/ahiru', ['-local', '-addr', '127.0.0.1:18791', '-data', mkdtempSync(`${tmpdir()}/ahiru-e2e-`)], { stdio: 'inherit' })
+// Two test browsers on one Mac cannot look up each other's hidden local addresses, so show them.
+for (let i = 0; i < 50 && !await fetch(APP).catch(() => null); i++) await new Promise((done) => setTimeout(done, 100))
+const browser = await chromium.launch({ args: ['--disable-features=WebRtcHideLocalIpsWithMdns'] }), errors = []
+const context = (o) => browser.newContext({ viewport: { width: 1200, height: 900 }, ...o })
+async function open(c, url = SITE) {
+  const page = await c.newPage()
+  // Not errors of ours: a public relay that is down, and a direct link that ends because the other side left.
+  page.on('console', (m) => m.type() === 'error' && !/WebSocket connection|relay|^RTCErrorEvent$/i.test(m.text()) && errors.push(m.text()))
+  page.on('pageerror', (e) => errors.push(String(e)))
+  await page.goto(url); await page.locator('.sq').first().waitFor()
+  return page
+}
+const status = (page, want) => page.waitForFunction((w) => new RegExp(w).test(document.getElementById('status').textContent), want.source, { timeout: 60000 })
+const play = async (page, m) => { await page.click(`[data-at="${m.slice(0, 2)}"]`); await page.click(`[data-at="${m.slice(2, 4)}"]`) }
+const count = (page, n) => page.waitForFunction((c) => document.querySelectorAll('#steps li').length === c, n)
+const shot = (page, name) => shots && page.screenshot({ path: `${shots}/${name}.png`, fullPage: true })
+
+/** The browser's engine and mate prover say what the app's say. */
+async function agrees() {
+  const c = await context(), page = await open(c)
+  assert.equal(await page.evaluate(() => crossOriginIsolated), true)
+  const puzzles = JSON.parse(readFileSync('static/puzzles.json')), some = [1, 2, 3].flatMap((n) => puzzles.filter((p) => p.mate === n).filter((_, i) => i % (n === 3 ? 12 : 30) === 0))
+  const asks = [['api/position', { moves: [] }], ['api/position', { moves: ['7g7f', '3c3d', '8h2b+', '3a2b'] }], ['api/position', { moves: ['7g7f', '7g7f'] }], ['api/position', { moves: ['junk'] }]]
+  for (const [i, p] of some.entries()) {
+    const q = { puzzle: p.id, mirror: i % 2 === 1, moves: [] }
+    const flip = (m) => !q.mirror ? m : m[1] === '*' ? m.slice(0, 2) + (10 - m[2]) + m.slice(3) : `${10 - m[0]}${m[1]}${10 - m[2]}${m.slice(3)}`
+    asks.push(['api/mate', q], ['api/mate', { ...q, moves: [flip(p.line[0])] }], ['api/mate/line', q], ['api/replay', { sfen: p.sfen, mirror: q.mirror, moves: [flip(p.line[0])] }])
+  }
+  const ours = await page.evaluate(async (list) => { const { ask } = await import('/ahiru/engine.js'), out = []; for (const [path, q] of list) out.push(await ask(path, q).catch(() => 'refused')); return out }, asks)
+  for (const [i, [path, q]] of asks.entries()) {
+    const r = await fetch(APP + path, { method: 'POST', body: JSON.stringify(q) }), want = r.ok ? await r.json() : 'refused'
+    for (const x of [want, ours[i]]) (x.position || x).legal?.sort()
+    assert.deepEqual(ours[i], want, `${path} ${JSON.stringify(q)}`)
+  }
+  console.log(`the engines agree on ${asks.length} questions`)
+  await c.close()
+}
+/** Every kind of training works without a server, and is in the history after a reload. */
+async function trains() {
+  const c = await context({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true }), page = await open(c)
+  await play(page, '2g2f'); await play(page, '7g7f')
+  await page.click('[data-mode=traps]')
+  await page.waitForFunction(() => !document.getElementById('hint').disabled); await page.click('#answer')
+  await page.waitForFunction(() => document.getElementById('next').checkVisibility(), null, { timeout: 30000 })
+  await page.click('[data-mode=mates]'); await page.waitForFunction(() => !document.getElementById('hint').disabled); await page.click('#answer')
+  await page.waitForFunction(() => document.getElementById('next').checkVisibility())
+  await page.click('[data-mode=play]'); await status(page, /^Your move/)
+  await play(page, '2g2f'); await page.waitForFunction(() => JSON.parse(localStorage.getItem('ahiru-trainer')).moves.length === 2)
+  await shot(page, 'pages-phone')
+  await page.reload(); await status(page, /^Your move/)
+  await page.click('[data-mode=history]'); await page.waitForFunction(() => document.querySelectorAll('#rows button').length === 4)
+  const [file] = await Promise.all([page.waitForEvent('download'), page.click('#export')])
+  assert.ok(JSON.parse(readFileSync(await file.path())).events.length >= 8)
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth); assert.ok(wide <= 0, `${wide}px too wide`)
+  await c.close()
+}
+/** One game by link. Both on the public page, or made in the app on the Mac and opened on the public page. */
+async function friends(name, from, ca, cb, net) {
+  const a = await open(ca, from + net); await a.click('[data-mode=friends]')
+  if (from === APP) await a.selectOption('#friend-where', 'public')
+  await a.selectOption('#friend-side', 'sente'); await a.click('#friend-new'); await status(a, /has not opened the link/)
+  const link = await a.inputValue('#link'); assert.match(link, /#g=[0-9a-f]{32}\.gote$/)
+  const hash = link.slice(link.indexOf('#')), b = await open(cb, SITE + net + hash)
+  await status(b, /is to move\.$/); await status(a, /^Your move\.$/)
+  assert.equal(await b.evaluate(() => location.hash), '')
+  await shot(a, `public-${name}`)
+  for (const [i, m] of ['7g7f', '3c3d', '2g2f'].entries()) { const now = i % 2 ? b : a; await status(now, /^Your move/); await play(now, m); await Promise.all([count(a, i + 1), count(b, i + 1)]) }
+  // Gote goes away, comes back, and plays; sente plays while gote is away.
+  await b.reload(); await count(b, 3); await play(b, '4c4d'); await Promise.all([count(a, 4), count(b, 4)])
+  await b.goto('about:blank'); await status(a, /^Your move/); await play(a, '2f2e'); await count(a, 5); await status(a, /does not have the game open/)
+  const b2 = await open(cb, SITE + net + hash); await count(b2, 5)
+  await status(b2, /^Your move/); await b2.click('#resign'); await b2.click('#sure button[value=yes]')
+  await status(a, /Resignation\. You win!/); await status(b2, /Resignation\. .* wins/)
+  for (const p of [a, b2]) { await p.click('[data-mode=history]'); await p.waitForFunction((n) => document.querySelectorAll('#rows button').length === n, ca === cb ? 2 : 1); await p.click('#rows button'); await count(p, 5) }
+  await a.close(); await b2.close()
+  console.log(`a friend game works: ${name}`)
+}
+/** What a stranger with the link may not do: move for the other side, rewrite the game, or send nonsense. */
+async function cheats() {
+  const c = await context(), a = await open(c, `${SITE}?net=tabs`)
+  await a.click('[data-mode=friends]'); await a.selectOption('#friend-side', 'sente'); await a.click('#friend-new'); await status(a, /has not opened/)
+  const key = /#g=(\w+)/.exec(await a.inputValue('#link'))[1]
+  const b = await c.newPage(); await b.goto(`${SITE}style.css`)
+  await b.evaluate(async (k) => {
+    const { joinRoom } = await import('/ahiru/vendor/p2p-core/p2p-core.js')
+    window.room = joinRoom({ app: 'ahiru', room: k, password: k, protocol: 1, mode: 'tabs', server: false }); room.onMessage('state', () => {})
+    await new Promise((done) => room.onPeerJoin(done))
+  }, key)
+  const say = async (d) => { await b.evaluate((x) => room.send('state', x), d); await a.waitForTimeout(400) }
+  await say({ side: 'gote', moves: ['7g7f'], resigned: '' }); await count(a, 0)
+  await say({ side: 'gote', moves: [], resigned: 'sente' }); await status(a, /^Your move/)
+  await say({ side: 'gote', moves: ['<b>'.repeat(9)], resigned: '' }); await status(a, /^Your move|not agree/)
+  await say({ side: 'gote', moves: [], resigned: '' }); await status(a, /^Your move/)
+  await play(a, '7g7f'); await count(a, 1)
+  await say({ side: 'gote', moves: ['7g7f', '3c3e'], resigned: '' }); await count(a, 1)
+  await say({ side: 'gote', moves: ['2g2f', '3c3d'], resigned: '' }); await count(a, 1)
+  await say({ side: 'gote', moves: ['7g7f', '3c3d'], resigned: '' }); await count(a, 2)
+  await c.close()
+  console.log('a cheating opponent gets nowhere')
+}
+try {
+  const both = await context()
+  const jobs = [agrees(), trains(), friends('public', SITE, both, both, '?net=tabs'), cheats()]
+  if (relays) jobs.push(friends('from-the-app', APP, await context(), await context(), ''))
+  await Promise.all(jobs)
+  assert.deepEqual(errors, [])
+  console.log('public site test passed')
+} finally { await browser.close(); site.close(); app.kill() }

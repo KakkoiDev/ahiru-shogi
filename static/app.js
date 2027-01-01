@@ -8,8 +8,12 @@ const START = 'lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1'
 const KEY = 'ahiru-trainer'
 const PAUSE = 750 // before the other side answers in a lesson
 const LOSS = 400 // centipawns. In test games ordinary Duck moves cost up to 284; ignoring a bishop attack on the rook cost 747.
-const guest = location.pathname.match(/^\/g\/(\w+)$/)?.[1] // an invite link: this page is one game, and nothing else
-const json = async (name) => (await fetch(`/${name}`)).json()
+const BASE = new URL('.', import.meta.url).pathname
+const local = document.documentElement.dataset.engine === 'browser' ? await import('./engine.js') : null // the public page: no server
+const isolated = !local || await local.prepare()
+const SITE = local ? location.origin + location.pathname : document.documentElement.dataset.site
+const guest = !local && location.pathname.match(/^\/g\/(\w+)$/)?.[1] // an invite link: this page is one game, and nothing else
+const json = async (name) => (await fetch(BASE + name)).json()
 const [steps, lines, traps, puzzles] = await Promise.all(['steps.json', 'lines.json', 'traps.json', 'puzzles.json'].map(json))
 
 // --- what is kept: settings, the game in progress, and what you have finished
@@ -48,7 +52,8 @@ function parse(sfen) {
   return { board, hand, side, sfen }
 }
 async function ask(path, body) {
-  const r = await fetch(`/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  if (local) return local.ask(path, body)
+  const r = await fetch(BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`)
   return r.json()
 }
@@ -68,14 +73,15 @@ async function run(work) {
 
 // --- the record: what you do goes to the Mac, for a later analysis. Events wait here until it has them.
 
-const QUEUE = 'ahiru-records'
+const QUEUES = 'ahiru-records', QUEUE = `${QUEUES}:${crypto.randomUUID()}` // one for each tab, so that two do not overwrite each other
+let clock = 0 // no two events at the same time, so that their order is known
 const record = {
   session: '', kind: '', start: null, sending: false,
   read() { try { return JSON.parse(localStorage.getItem(QUEUE)) || [] } catch { return [] } },
-  write(events) { try { localStorage.setItem(QUEUE, JSON.stringify(events)) } catch { /* private window: this page's memory only */ } this.memory = events },
+  write(events) { try { if (events.length) localStorage.setItem(QUEUE, JSON.stringify(events)); else localStorage.removeItem(QUEUE) } catch { /* private window: this page's memory only */ } this.memory = events },
   /** A new go at something. It is kept from the first thing you do, so looking around leaves no trace. */
   begin(kind, data, session = crypto.randomUUID()) { Object.assign(this, { session, kind, start: data && this.event('start', data, session, kind) }); return session },
-  event: (ev, data, session, kind) => ({ id: crypto.randomUUID(), session, kind, ev, at: new Date().toISOString(), data }),
+  event: (ev, data, session, kind) => ({ id: crypto.randomUUID(), session, kind, ev, at: new Date(clock = Math.max(Date.now(), clock + 1)).toISOString(), data }),
   add(ev, data = {}) {
     if (!this.session) return
     const events = this.memory || this.read()
@@ -84,6 +90,16 @@ const record = {
     events.push(this.event(ev, data, this.session, this.kind))
     this.write(events)
     this.send()
+  },
+  /** What an earlier visit, or another tab, could not send yet. Sending twice does no harm: events have ids. */
+  async sendOld() {
+    for (const key of Object.keys(localStorage).filter((k) => k.startsWith(QUEUES) && k !== QUEUE)) {
+      try {
+        const text = localStorage.getItem(key), old = JSON.parse(text) || []
+        for (let i = 0; i < old.length; i += 200) await ask('api/record', { events: old.slice(i, i + 200) })
+        if (localStorage.getItem(key) === text) localStorage.removeItem(key)
+      } catch { /* kept for the next visit */ }
+    }
   },
   async send() {
     if (this.sending || guest) return
@@ -409,23 +425,44 @@ const play = {
 
 const ENDS = { mate: 'Checkmate', stuck: 'No legal moves', resign: 'Resignation', perpetual: 'Perpetual check', repetition: 'The same position four times' }
 const ending = (g) => `${ENDS[g.reason]}. ${!g.winner ? 'A draw.' : g.winner === g.you ? 'You win!' : `${g.opponent} wins.`}`
+const view2 = (g) => ({ ...g, opponent: 'Your opponent' })
+let pub // public.js, once it is needed
 const friends = {
-  game: null, games: [], problem: '',
+  game: null, games: [], problem: '', net: null,
   key() { return guest ? { token: guest } : { id: prefs.friend } },
   title() { return this.game ? `${this.game.you === 'sente' ? 'You are sente and move first' : 'You are gote and move second'} · against ${this.game.opponent === 'Your opponent' ? 'a friend' : this.game.opponent}` : 'A game with a person' },
   async begin() {
     const mark = ++turn
     record.session = ''
+    this.close()
     this.game = null; this.problem = ''
     Object.assign(S, { me: 'b', pos: parse(START), legal: [], check: false, last: '', selected: '', hint: '', note: '', busy: false, over: true })
     draw()
     if (!guest) {
-      try { this.games = await ask('api/games', {}) } catch (error) { this.problem = `The games did not load (${error.message}).` }
+      pub = await import('./public.js')
+      try { this.games = [...pub.list(), ...await ask('api/games', {})].sort((a, b) => (a.created < b.created ? 1 : -1)) } catch (error) { this.problem = `The games did not load (${error.message}).` }
       if (mark !== turn) return
       if (!this.games.some((g) => g.id === prefs.friend)) prefs.friend = ''
       draw()
     }
-    if (guest || prefs.friend) this.watch(mark)
+    if (!guest && prefs.friend && pub.isPublic(prefs.friend)) this.connect(mark)
+    else if (guest || prefs.friend) this.watch(mark)
+  },
+  close() { this.net?.close(); this.net = null },
+  /** A public game: this browser keeps it and talks to the other one. */
+  async connect(mark) {
+    try {
+      const net = await pub.open(prefs.friend, {
+        ask, mode: new URLSearchParams(location.search).get('net') || undefined,
+        changed: (g) => { if (mark === turn) { this.problem = g.problem; this.take(g) } },
+        log: (g) => {
+          if (!record.session) record.begin('friends', g.logged ? null : { side: g.you, where: 'public' }, g.id)
+          for (let n = g.logged; n < g.moves.length; n++) record.add((n % 2 ? 'gote' : 'sente') === g.you ? 'move' : 'reply', { move: g.moves[n] })
+          if (g.ended) record.add('end', { result: ending(view2(g)) })
+        },
+      })
+      if (mark === turn) this.net = net; else net.close()
+    } catch (error) { if (mark === turn) { this.problem = `The game did not open (${error.message}).`; draw() } }
   },
   /** Asks the Mac for news until another screen or game is opened. */
   async watch(mark) {
@@ -463,17 +500,21 @@ const friends = {
     const mark = turn
     S.busy = true; S.note = ''
     draw()
-    try { const g = await ask('api/game/move', { ...this.key(), move, ply: this.game.moves.length }); if (mark === turn) this.take(g) } catch (error) { if (mark === turn) S.note = `That move was not played (${error.message}).` }
+    if (this.game.public) {
+      try { if (!this.net) throw new Error('still connecting'); await this.net.move(move) } catch (error) { if (mark === turn) S.note = `That move was not played (${error.message}).` }
+    } else try { const g = await ask('api/game/move', { ...this.key(), move, ply: this.game.moves.length }); if (mark === turn) this.take(g) } catch (error) { if (mark === turn) S.note = `That move was not played (${error.message}).` }
     if (mark === turn) { S.busy = false; draw() }
   },
   async create() {
-    const { id } = await ask('api/games/new', { side: $('friend-side').value })
-    prefs.friend = id; save()
+    const side = $('friend-side').value
+    prefs.friend = local || $('friend-where').value === 'public' ? pub.create(side) : (await ask('api/games/new', { side })).id
+    save()
     await this.begin()
   },
   async resign() {
     if (!await choose('sure')) return
     const mark = turn
+    if (this.game.public) return this.net?.resign()
     try { const g = await ask('api/game/resign', this.key()); if (mark === turn) this.take(g) } catch (error) { if (mark === turn) { S.note = error.message; draw() } }
   },
   status() {
@@ -490,7 +531,7 @@ const friends = {
   rows() {
     return guest ? [] : this.games.map((g) => ({
       name: g.opponent === 'Your opponent' ? 'A friend' : g.opponent, when: g.created, current: g.id === prefs.friend,
-      more: g.ended ? ending(g) : `${g.moves.length} moves · ${(g.moves.length % 2 === 0) === (g.you === 'sente') ? 'your move' : 'their move'}`,
+      more: (local || !g.public ? '' : 'public · ') + (g.ended ? ending(g) : `${g.moves.length} moves · ${(g.moves.length % 2 === 0) === (g.you === 'sente') ? 'your move' : 'their move'}`),
       open: () => { prefs.friend = g.id; save(); friends.begin() },
     }))
   },
@@ -535,7 +576,7 @@ const history = {
         else if (d?.move) { moves.push({ move: d.move, wrong: d.ok === false }); if (d.ok === false) wrong++ }
       }
       const time = Math.round((new Date(list.at(-1).at) - new Date(at)) / 1000)
-      const name = kind === 'mate' ? `Puzzle ${data.puzzle}, mate in ${data.mate}` : kind === 'play' ? `Against the engine (${data.level})` : data.title || `The ten moves as ${data.side}`
+      const name = kind === 'mate' ? `Puzzle ${data.puzzle}, mate in ${data.mate}` : kind === 'play' ? `Against the engine (${data.level})` : kind === 'friends' ? 'Against a friend, public page' : data.title || `The ten moves as ${data.side}`
       const more = [result || 'not finished', wrong && `${wrong} wrong ${wrong === 1 ? 'try' : 'tries'}`, hints && `${hints} ${hints === 1 ? 'hint' : 'hints'}`, `${Math.floor(time / 60)}:${String(time % 60).padStart(2, '0')}`].filter(Boolean).join(' · ')
       return { kind, when: at, name, more, moves, side: data.side, base: data.base || [], puzzle: data.puzzle, mirror: data.mirror, sfen: data.sfen }
     })
@@ -708,9 +749,9 @@ function draw(focus) {
   const replay = name === 'history' && history.chosen
   $('back').hidden = $('forward').hidden = !replay
   if (replay) { $('back').disabled = history.at === 0; $('forward').disabled = history.at >= history.chosen.moves.length }
-  const token = name === 'friends' && !S.over && friends.game?.token
-  $('invite').hidden = !token
-  if (token) $('link').value = `${location.origin}/g/${token}`
+  const g = name === 'friends' && !S.over ? friends.game : null, invite = g?.token ? `${location.origin}/g/${g.token}` : g?.public && !g.guest ? pub.link(SITE, g) : ''
+  $('invite').hidden = !invite
+  if (invite) { $('link').value = invite; $('reach').textContent = g.public ? PUBLIC : TAILNET }
   $('filter').value = history.filter
   $('side').value = prefs.side; $('level').value = prefs.level; $('hints').checked = prefs.hints
   $('length').value = String(prefs.length); $('hide').checked = prefs.hide; $('auto').checked = prefs.auto
@@ -742,6 +783,8 @@ function draw(focus) {
   }))
   drawRows(m.rows?.() || [])
 }
+const TAILNET = 'Whoever has this link plays the other side. It opens only this game, on a device that can reach this Mac over Tailscale.'
+const PUBLIC = 'Whoever has this link plays the other side, from anywhere and without an account. Your two browsers talk directly, so moves arrive while you both have the game open; what you play alone is sent when you meet again. Some mobile and office networks block direct links. Each of you can see the other\'s internet address.'
 function drawRows(rows) {
   const box = $('rows'), at = [...box.children].indexOf(document.activeElement)
   box.replaceChildren(...rows.map((r) => {
@@ -765,6 +808,7 @@ function nextLesson() {
 for (const b of document.querySelectorAll('[data-mode]')) {
   b.onclick = () => {
     if (b.dataset.mode === prefs.mode) return
+    friends.close()
     prefs.mode = b.dataset.mode; save()
     document.title = 'Ahiru trainer'
     enter()
@@ -808,6 +852,26 @@ $('copy').onclick = async (e) => {
 if (guest) {
   prefs.mode = 'friends'
   document.body.classList.add('guest')
-} else record.send() // what an earlier visit could not send
+} else record.sendOld()
+if (local) {
+  for (const o of document.querySelectorAll('[data-server]')) o.remove()
+  $('export').onclick = async (e) => {
+    e.preventDefault()
+    const url = URL.createObjectURL(new Blob([JSON.stringify({ exported: new Date().toISOString(), events: await ask('api/records', {}) })], { type: 'application/json' }))
+    Object.assign(document.createElement('a'), { href: url, download: 'ahiru-history.json' }).click()
+    setTimeout(() => URL.revokeObjectURL(url), 10000)
+  }
+  $('where-kept').textContent = 'Everything runs in your browser, and your history stays in it. Clearing this site\'s data deletes it.'
+  const invited = async () => {
+    const id = (pub = await import('./public.js')).fromLink(location.hash)
+    if (!id) return false
+    window.history.replaceState(null, '', location.pathname + location.search) // the game is kept; the link is a key
+    Object.assign(prefs, { mode: 'friends', friend: id }); save()
+    return true
+  }
+  addEventListener('hashchange', async () => { if (await invited()) enter() })
+  await invited()
+  if (!isolated) $('broken').hidden = false
+}
 if (!modes[prefs.mode]) prefs.mode = 'learn'
 enter()

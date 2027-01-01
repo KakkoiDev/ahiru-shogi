@@ -241,7 +241,7 @@ async function keeps(options, name) {
   await fits(page, 'history')
   const saved = await page.evaluate(() => fetch('/api/export').then((r) => r.json()))
   assert.ok(saved.events.length > 10)
-  assert.equal(await page.evaluate(() => localStorage.getItem('ahiru-records')), '[]', 'nothing waits to be saved')
+  assert.equal(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('ahiru-records')).length), 0, 'nothing waits to be saved')
   await page.context().close()
 }
 // Given positions: promotion, a drop, mate and an illegal move.
