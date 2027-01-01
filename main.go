@@ -48,6 +48,8 @@ type request struct {
 
 	SFEN   string  `json:"sfen"`
 	Events []event `json:"events"`
+
+	Game recorded `json:"game"`
 }
 
 // pageFiles are what a guest's page needs. They hold nothing private.
@@ -56,10 +58,11 @@ var pageFiles = []string{"/app.js", "/style.css", "/icon.svg", "/steps.json", "/
 var sfenShape = regexp.MustCompile(`^(\+?[PLNSGBRKplnsgbrk]|[1-9]|/){9,100} [bw] (-|[0-9PLNSGBRplnsgbr]+) 1$`)
 
 type app struct {
-	engine  *engine
-	games   *games
-	records *records
-	login   string // the owner's Tailscale account; empty: no check (tests)
+	engine   *engine
+	games    *games
+	records  *records
+	recorder *recorder
+	login    string // the owner's Tailscale account; empty: no check (tests)
 }
 
 func (a *app) owner(r *http.Request) bool {
@@ -78,12 +81,18 @@ func newApp(path, data, login string) (*app, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &app{engine: &engine{path: path}, games: games, records: records, login: login}, nil
+	e := &engine{path: path}
+	recorder, err := openRecorder(data, &engine{path: path}, e)
+	if err != nil {
+		return nil, err
+	}
+	return &app{engine: e, games: games, records: records, recorder: recorder, login: login}, nil
 }
 
 func (a *app) close() {
 	a.engine.close()
 	a.games.engine.close()
+	a.recorder.close()
 }
 
 func (a *app) handler() http.Handler {
@@ -118,9 +127,11 @@ func (a *app) handler() http.Handler {
 			switch {
 			case errors.Is(err, errIllegal):
 				code = http.StatusUnprocessableEntity
+			case errors.Is(err, errRequest):
+				code = http.StatusBadRequest
 			case errors.Is(err, errNoGame):
 				code = http.StatusNotFound
-			case errors.Is(err, errTurn), errors.Is(err, errEnded), errors.Is(err, errTooMany):
+			case errors.Is(err, errTurn), errors.Is(err, errEnded), errors.Is(err, errTooMany), errors.Is(err, errRev):
 				code = http.StatusConflict
 			}
 			if code != 0 {
@@ -173,8 +184,15 @@ func (a *app) handler() http.Handler {
 	mux.HandleFunc("GET /api/export", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Content-Disposition", `attachment; filename="ahiru-history.json"`)
-		_ = json.NewEncoder(w).Encode(map[string]any{"exported": time.Now().UTC(), "events": a.records.all(), "games": a.games.export()})
+		_ = json.NewEncoder(w).Encode(map[string]any{"exported": time.Now().UTC(), "events": a.records.all(), "games": a.games.export(), "recorded": a.recorder.list()})
 	})
+	// Games put in by hand, their analysis, and the puzzles from the owner's mistakes.
+	api("/api/recorded", func(request) (any, error) { return a.recorder.list(), nil })
+	api("/api/recorded/get", func(q request) (any, error) { return a.recorder.get(q.ID) })
+	api("/api/recorded/save", func(q request) (any, error) { return a.recorder.save(q.Game) })
+	api("/api/recorded/delete", func(q request) (any, error) { return map[string]bool{"deleted": true}, a.recorder.remove(q.ID) })
+	api("/api/recorded/analyse", func(q request) (any, error) { return a.recorder.analyse(q.ID) })
+	api("/api/recorded/try", func(q request) (any, error) { return a.recorder.try(q.ID, q.Ply, q.Move) })
 	api("/api/position", func(q request) (any, error) { return e.position("", q.Moves) })
 	api("/api/reply", func(q request) (any, error) {
 		l, ok := levels[q.Level]

@@ -18,7 +18,7 @@ const [steps, lines, traps, puzzles] = await Promise.all(['steps.json', 'lines.j
 
 // --- what is kept: settings, the game in progress, and what you have finished
 
-const prefs = { mode: 'learn', side: 'sente', level: 'gentle', hints: true, moves: [], line: lines[0].id, trap: traps[0].id, length: 0, hide: false, auto: false, done: {}, game: '', friend: '' }
+const prefs = { mode: 'learn', side: 'sente', level: 'gentle', hints: true, moves: [], line: lines[0].id, trap: traps[0].id, length: 0, hide: false, auto: false, done: {}, game: '', friend: '', recorded: '', draft: null }
 if (!guest) try { Object.assign(prefs, JSON.parse(localStorage.getItem(KEY)) || {}) } catch { /* a fresh start */ }
 const save = () => { if (!guest) try { localStorage.setItem(KEY, JSON.stringify(prefs)) } catch { /* private window */ } }
 const finished = (key) => prefs.done[key] === 1
@@ -526,6 +526,14 @@ const friends = {
     if (S.pos.side === S.me) return S.check ? 'You are in check. Your move.' : 'Your move.'
     return `${g.opponent} is to move${g.here ? '' : ', but does not have the game open'}.`
   },
+  /** How the two browsers of a public game are connected now. */
+  link() {
+    const g = this.game
+    if (!g?.public || S.over) return ''
+    if (!g.here) return 'Peer to peer: looking for the other player…'
+    const { path, rtt } = g.route || {}, time = !rtt ? '' : ` · ${rtt} ms`
+    return `${{ 'direct-local': 'Connected directly, on the same network', 'direct-internet': 'Connected directly, browser to browser', relayed: 'Connected through a relay, not directly', server: 'Connected through a relay, not directly', tabs: 'Connected to another tab of this browser' }[path] || 'Connected'}${time}`
+  },
   list() { return this.game ? this.game.moves.map((move, i) => ({ move, why: '', done: true, them: (i % 2 === 0) !== (S.me === 'b') })) : [] },
   listTitle: 'Moves',
   rows() {
@@ -539,7 +547,7 @@ const friends = {
 
 // --- history: everything you played and trained, to look at again
 
-const KINDS = { learn: 'Order', line: 'Line', trap: 'Trap', mate: 'Mate', play: 'Engine game', friends: 'Friend game' }
+const KINDS = { learn: 'Order', line: 'Line', trap: 'Trap', mate: 'Mate', mistake: 'Mistake', play: 'Engine game', friends: 'Friend game' }
 const RESULTS = { done: 'finished', solved: 'solved', helped: 'solved with help', shown: 'answer shown' }
 const history = {
   items_: [], chosen: null, at: 0, filter: '', problem: '', loading: false,
@@ -626,13 +634,20 @@ const history = {
   },
 }
 const modes = { learn, lines: line, traps: trap, mates: mate, play, friends, history }
+if (!local && !guest) { // your own server also keeps games you put in by hand
+  const own = (await import('./recorder.js')).make({ $, S, prefs, save, ask, show, run, draw, pretty, choose, finished, finish, wait, START, PAUSE, turnNow: () => turn, newTurn: () => { turn++ } })
+  own.record.log = (ev, data) => (ev === 'begin' ? record.begin('mistake', data) : record.add(ev, data))
+  Object.assign(modes, own)
+}
+/** Whose pieces can be moved now: yours, or in the recorder those of the side to move. */
+const mover = () => (mode().both ? S.pos.side : S.me)
 
 // --- moving
 
 async function press(target) { // a square such as 5h, or a hand piece such as P*
   if (S.busy || S.over || (prefs.mode === 'friends' && S.pos.side !== S.me)) return
   const piece = S.pos.board[target]
-  const own = target[1] === '*' || (piece && owner(piece) === S.me)
+  const own = target[1] === '*' || (piece && owner(piece) === mover())
   if (!S.selected || own) {
     S.selected = own && S.selected !== target ? target : ''
     S.hint = ''
@@ -667,7 +682,7 @@ async function hint() {
   try {
     const want = await mode().want()
     if (mark !== turn || S.busy || S.over) return
-    mate.helped = true
+    if (prefs.mode === 'mates') mate.helped = true
     S.selected = ''
     const from = want.slice(0, 2)
     S.note = S.hint === from ? `Play ${pretty(want)}.` : want[1] === '*' ? `Look at the ${NAMES[want[0]]} in your hand.` : `Look at the ${NAMES[S.pos.board[from].at(-1).toUpperCase()]} on ${from}.`
@@ -711,15 +726,16 @@ function drawBoard(focus) {
     nodes.push(label(rank))
   }
   $('board').replaceChildren(...nodes)
+  $('board').ariaBusy = String(S.busy)
   if (focus) $('board').querySelector(`[data-at="${focus}"]`)?.focus({ preventScroll: true })
 }
 function drawHand(id, side) {
-  const box = $(id), me = side === S.me, entries = Object.entries(S.pos.hand[side])
+  const box = $(id), me = side === S.me, moves = side === mover(), entries = Object.entries(S.pos.hand[side])
   box.hidden = prefs.mode === 'learn'
   box.replaceChildren(document.createTextNode(`${me ? 'Your' : "Opponent's"} hand${entries.length ? '' : ': empty'}`), ...entries.map(([p, n]) => {
     const b = document.createElement('button')
-    b.type = 'button'; b.disabled = !me; b.ariaLabel = `${n} ${NAMES[p]} in hand`
-    if (me) b.ariaPressed = String(S.selected === p + '*' || S.hint === p + '*')
+    b.type = 'button'; b.disabled = !moves; b.ariaLabel = `${n} ${NAMES[p]} in hand`
+    if (moves) b.ariaPressed = String(S.selected === p + '*' || S.hint === p + '*')
     const piece = pieceNode(side === 'b' ? p : p.toLowerCase())
     piece.classList.remove('them')
     b.append(piece, `×${n}`)
@@ -729,7 +745,7 @@ function drawHand(id, side) {
 }
 function setText(node, text) { if (node.textContent !== text) node.textContent = text }
 function draw(focus) {
-  const m = mode(), name = prefs.mode, drill = ['lines', 'traps', 'mates'].includes(name)
+  const m = mode(), name = prefs.mode, drill = ['lines', 'traps', 'mates', 'mistakes'].includes(name), rec = name === 'record' ? modes.record : null
   for (const b of document.querySelectorAll('[data-mode]')) b.ariaPressed = String(b.dataset.mode === name)
   for (const box of document.querySelectorAll('[data-for]')) box.hidden = !box.dataset.for.split(' ').includes(name)
   drawBoard(focus)
@@ -739,15 +755,23 @@ function draw(focus) {
   setText($('status'), m.status())
   $('advice').hidden = !S.note; setText($('advice'), S.note)
   // Before the end of a lesson: hint, answer, skip. After it: the next one, or this one again.
-  $('next').hidden = !drill || !S.over
+  $('next').hidden = !drill || !S.over || (name === 'mistakes' && !m.puzzle)
   $('hint').hidden = $('answer').hidden = $('skip').hidden = !drill || S.over
   $('hint').disabled = $('answer').disabled = S.busy
-  $('undo').hidden = !m.undo; $('undo').disabled = !m.canUndo?.()
-  $('new').hidden = !drill && !m.undo
+  $('undo').hidden = !m.undo; setText($('undo'), rec ? 'Undo' : 'Take back'); $('undo').disabled = !m.canUndo?.()
+  $('new').hidden = (!drill && !m.undo) || Boolean(rec) || (name === 'mistakes' && !m.puzzle)
   $('copy').hidden = name !== 'play'
   $('resign').hidden = name !== 'friends' || S.over || !friends.game?.moves.length
   const replay = name === 'history' && history.chosen
-  $('back').hidden = $('forward').hidden = !replay
+  $('back').hidden = $('forward').hidden = !replay && !rec
+  for (const id of ['analyse', 'cut', 'remove-game', 'record-new']) if ($(id)) $(id).hidden = !rec
+  if (rec) {
+    const g = rec.game, n = g.moves.length
+    $('back').disabled = S.busy || rec.at === 0; $('forward').disabled = S.busy || rec.at >= n
+    $('analyse').disabled = !n || g.busy || Boolean(g.analysis); $('cut').disabled = S.busy || rec.at >= n
+    $('remove-game').disabled = $('record-new').disabled = !n && !g.id
+    for (const [id, value] of [['rec-opponent', g.opponent], ['rec-side', g.side], ['rec-result', g.result], ['rec-date', g.date]]) if ($(id) !== document.activeElement) $(id).value = value
+  }
   if (replay) { $('back').disabled = history.at === 0; $('forward').disabled = history.at >= history.chosen.moves.length }
   const g = name === 'friends' && !S.over ? friends.game : null, invite = g?.token ? `${location.origin}/g/${g.token}` : g?.public && !g.guest ? pub.link(SITE, g) : ''
   $('invite').hidden = !invite
@@ -762,6 +786,7 @@ function draw(focus) {
     $('lesson').replaceChildren(...(m.items[0].kind ? groups : m.items.map(option)))
     $('lesson').value = m.lesson.id
   }
+  setText($('link-state'), name === 'friends' ? friends.link() : '')
   const source = $('source')
   source.hidden = !(m.source || m.lesson?.url)
   if (m.lesson?.url) {
@@ -776,15 +801,16 @@ function draw(focus) {
     li.className = `${s.next ? 'next' : s.done ? 'done' : ''}${s.them ? ' theirs' : ''}${s.wrong ? ' wrong' : ''}`
     if (s.next) li.ariaCurrent = 'step'
     const mark = document.createElement('span'), move = document.createElement('b'), why = document.createElement('span')
-    mark.textContent = !drill && m.undo && s.done ? '✓' : i + 1
+    mark.textContent = !drill && !rec && m.undo && s.done ? '✓' : i + 1
     move.textContent = s.hidden ? '?' : pretty(s.move); why.textContent = s.hidden ? '' : s.why
+    if (s.go) { const b = document.createElement('button'); b.type = 'button'; b.textContent = move.textContent; b.disabled = S.busy; b.onclick = s.go; move.replaceChildren(b) }
     li.append(mark, move, why)
     return li
   }))
   drawRows(m.rows?.() || [])
 }
 const TAILNET = 'Whoever has this link plays the other side. It opens only this game, on a device that can reach this Mac over Tailscale.'
-const PUBLIC = 'Whoever has this link plays the other side, from anywhere and without an account. Your two browsers talk directly, so moves arrive while you both have the game open; what you play alone is sent when you meet again. Some mobile and office networks block direct links. Each of you can see the other\'s internet address.'
+const PUBLIC = 'Whoever has this link plays the other side, from anywhere and without an account. Your two browsers talk directly, so moves arrive while you both have the game open; what you play alone is sent when you meet again. Some mobile and office networks block direct links, and there the game cannot connect. Each of you can see the other\'s internet address.'
 function drawRows(rows) {
   const box = $('rows'), at = [...box.children].indexOf(document.activeElement)
   box.replaceChildren(...rows.map((r) => {
@@ -818,10 +844,19 @@ const enter = () => (prefs.mode === 'play' ? play.begin(prefs.moves) : mode().be
 $('next').onclick = $('skip').onclick = nextLesson
 $('hint').onclick = hint
 $('answer').onclick = () => mode().answer()
-$('new').onclick = () => (prefs.mode === 'mates' ? mate.begin(true) : mode().begin())
+$('new').onclick = () => (['mates', 'mistakes'].includes(prefs.mode) ? mode().begin(true) : mode().begin())
 $('undo').onclick = () => mode().undo()
-$('back').onclick = () => history.go(history.at - 1)
-$('forward').onclick = () => history.go(history.at + 1)
+const steps_ = (by) => () => { const m = prefs.mode === 'record' ? modes.record : history; return m.go(m.at + by) }
+$('back').onclick = steps_(-1)
+$('forward').onclick = steps_(1)
+if (modes.record) {
+  const own = modes.record
+  $('analyse').onclick = () => own.analyse()
+  $('cut').onclick = () => own.cut()
+  $('remove-game').onclick = () => own.remove()
+  $('record-new').onclick = () => own.fresh()
+  for (const [id, name] of [['rec-opponent', 'opponent'], ['rec-side', 'side'], ['rec-result', 'result'], ['rec-date', 'date']]) $(id).onchange = (e) => { own.change({ [name]: e.target.value }); if (name === 'side') own.go(own.at); else draw() }
+}
 $('filter').onchange = (e) => { history.filter = e.target.value; draw() }
 $('resign').onclick = () => friends.resign()
 $('friend-new').onclick = async () => { try { await friends.create() } catch (error) { S.note = `The game was not created (${error.message}).`; draw() } }
@@ -849,6 +884,7 @@ $('copy').onclick = async (e) => {
   try { await navigator.clipboard.writeText(text); button.textContent = 'Copied' } catch { button.textContent = 'Could not copy' }
   setTimeout(() => { button.textContent = 'Copy position' }, 1500)
 }
+if (!SITE) $('friend-where').querySelector('[value=public]').remove() // no public page to send a friend to
 if (guest) {
   prefs.mode = 'friends'
   document.body.classList.add('guest')

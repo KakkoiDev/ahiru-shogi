@@ -172,7 +172,7 @@ async function mates(length, options, name) {
 async function withAFriend() {
   const owner = await open({ viewport: { width: 1200, height: 900 } })
   await owner.click('[data-mode=friends]')
-  await owner.selectOption('#friend-side', 'sente')
+  await owner.selectOption('#friend-where', 'tailnet'); await owner.selectOption('#friend-side', 'sente')
   await owner.click('#friend-new')
   await owner.waitForFunction(() => /\/g\/\w{20,}$/.test(document.getElementById('link').value))
   assert.match(await status(owner), /has not opened the link yet/)
@@ -244,6 +244,60 @@ async function keeps(options, name) {
   assert.equal(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('ahiru-records')).length), 0, 'nothing waits to be saved')
   await page.context().close()
 }
+/** A game put in by hand: both sides, a correction that keeps the later moves and one that does not, the opponent's name,
+    the analysis, a puzzle from the mistake, and deleting it. */
+async function recorder(options, name) {
+  const page = await open(options), n = (c) => page.waitForFunction((x) => document.querySelectorAll('#steps li').length === x, c)
+  const idle = () => page.waitForFunction(() => document.getElementById('board').ariaBusy === 'false')
+  const put = async (moves, from = 0) => { for (const [i, m] of moves.entries()) { const at = m.slice(2, 4); await play(page, m); await page.waitForFunction(([sq, k]) => document.querySelector(`.sq.last[data-at="${sq}"]`) && document.querySelectorAll('#steps .done, #steps .next').length === k, [at, from + i + 1]); if (await page.locator('#promote').isVisible()) throw new Error('unexpected question'); await idle() } }
+  const games = () => page.evaluate(() => fetch('/api/recorded', { method: 'POST', body: '{}' }).then((r) => r.json()))
+  const kept = async (f) => { for (let i = 0; i < 100; i++) { const g = await games(); if (f(g)) return g; await page.waitForTimeout(100) } assert.fail(JSON.stringify(await games())) }
+  await page.click('[data-mode=mistakes]'); await page.waitForFunction(() => /No mistakes here yet/.test(document.getElementById('status').textContent))
+  await page.click('[data-mode=record]'); await page.waitForFunction(() => /first move/.test(document.getElementById('status').textContent)); await idle()
+  await put(['7g7f', '3c3d', '6i7h'])
+  await page.fill('#rec-opponent', 'Ken'); await page.locator('#rec-opponent').blur()
+  await put(['9c9d'], 3)
+  await page.click('#undo'); await n(3) // a wrong move taken back
+  await idle(); await put(['1c1d', '9g9f'], 3); await n(5)
+  await kept((g) => g.length === 1 && g[0].opponent === 'Ken' && g[0].moves.length === 5)
+  // Correct move 3, the later ones fit; then move 1, and they do not (the bishop's way is shut).
+  await page.click('#back'); await idle(); await page.locator('#steps button').nth(1).click(); await idle()
+  await play(page, '2g2f'); await page.waitForFunction(() => /2 later moves still fit/.test(document.getElementById('advice').textContent)); await n(5)
+  await page.click('#undo'); await idle(); await kept((g) => g[0].moves[2] === '6i7h')
+  await page.locator('#steps button').nth(2).click(); await idle()
+  await play(page, '2b8h'); await page.click('#promote button[value="+"]'); await n(5)
+  await page.waitForFunction(() => /still fit/.test(document.getElementById('advice').textContent))
+  await page.reload(); await n(5); await idle()
+  await shot(page, `${name}-recorder`); await fits(page, 'recorder')
+  await page.click('#analyse')
+  await page.waitForFunction(() => /A mistake:/.test(document.getElementById('status').textContent), null, { timeout: 60000 }) // the last move
+  assert.equal(await page.locator('#steps .wrong').count(), 1)
+  await page.locator('#steps button').nth(4).click(); await page.waitForFunction(() => /A mistake:/.test(document.getElementById('status').textContent))
+  await shot(page, `${name}-analysed`); await fits(page, 'analysis')
+  const [game_] = await games(), m = game_.analysis.mistakes[0]
+  assert.equal(m.move, '9g9f')
+  await page.click('[data-mode=mistakes]'); await page.waitForFunction(() => /was a mistake here/.test(document.getElementById('status').textContent) && !document.getElementById('hint').disabled)
+  await play(page, '9g9f'); await page.waitForFunction(() => /what you played/.test(document.getElementById('advice').textContent))
+  await shot(page, `${name}-mistake`)
+  await act(page, m.best); await over(page)
+  assert.match(await status(page), /Yes, the engine/); assert.match(await page.locator('#title').textContent(), /Ken, move 5 · 1 of 1 solved/)
+  await page.click('[data-mode=history]'); await page.waitForFunction(() => document.querySelectorAll('#rows button').length > 0)
+  await page.selectOption('#filter', 'mistake'); assert.match(await page.locator('#rows button').first().textContent(), /Against Ken, move 5.*solved · 1 wrong try/)
+  // A second game is a game of its own; deleting one leaves the other.
+  await page.click('[data-mode=record]'); await n(5); await idle(); await page.click('#record-new'); await n(0); await idle()
+  await put(['2g2f']); await kept((g) => g.length === 2)
+  await page.click('#remove-game'); await page.click('#remove button[value=""]'); assert.equal((await games()).length, 2)
+  await page.locator('#rows button').filter({ hasText: 'Ken' }).click(); await n(5); await idle()
+  await page.click('#remove-game'); await page.click('#remove button[value=yes]'); await n(0)
+  const rest = await games(); assert.deepEqual(rest.map((g) => g.moves), [['2g2f']])
+  await page.click('[data-mode=mistakes]'); await page.waitForFunction(() => /No mistakes here yet/.test(document.getElementById('status').textContent))
+  // The Mac is away: the move waits in the browser and is saved after a reload.
+  await page.click('[data-mode=record]'); await page.locator('#rows button').first().click(); await n(1); await idle()
+  await page.route('**/api/recorded/save', (r) => r.fulfill({ status: 503, body: 'away' }))
+  await play(page, '8c8d'); await page.waitForFunction(() => /Not saved yet/.test(document.getElementById('status').textContent))
+  await page.unroute('**/api/recorded/save'); await page.reload(); await n(2); await kept((g) => g.length === 1 && g[0].moves.length === 2)
+  await page.context().close()
+}
 // Given positions: promotion, a drop, mate and an illegal move.
 async function special() {
   const page = await open({})
@@ -271,7 +325,7 @@ try {
   const desk = { viewport: { width: 1200, height: 900 } }, phone = { viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true, colorScheme: 'dark' }
   await Promise.all([learn('sente', desk, 'desktop'), learn('gote', phone, 'phone'), game('sente', desk, 'desktop'), game('gote', phone, 'phone'), special(),
     allLines(desk, 'desktop'), allTraps(phone, 'phone'), mates(1, desk, 'desktop1'), mates(2, phone, 'phone'), mates(3, desk, 'desktop'),
-    withAFriend(), keeps(phone, 'phone')])
-  assert.deepEqual(errors, [])
+    withAFriend(), keeps(phone, 'phone'), recorder(desk, 'desktop'), recorder(phone, 'phone')])
+  assert.deepEqual(errors.filter((e) => !/status of 503/.test(e)), [])
   console.log('browser test passed')
 } finally { await browser.close(); for (const app of apps) app.kill() }

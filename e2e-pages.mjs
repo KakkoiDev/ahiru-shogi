@@ -1,5 +1,5 @@
 // Browser test of the public site: node e2e-pages.mjs [--relays] [screenshot folder]. Builds _site/, serves it under
-// /ahiru/ as GitHub Pages does, and compares its engine with the app's. --relays also plays over the real public relays.
+// /ahiru-shogi/ as GitHub Pages does, and compares its engine with the app's. --relays also plays over the real public relays.
 import { createRequire } from 'node:module'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
@@ -15,12 +15,12 @@ const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 const site = createServer((q, r) => {
   const path = new URL(q.url, 'http://x').pathname
   try {
-    if (!path.startsWith('/ahiru/')) throw new Error('outside the site')
-    const file = path === '/ahiru/' ? '/index.html' : path.slice(6), body = readFileSync(`_site${file}`)
+    if (!path.startsWith('/ahiru-shogi/')) throw new Error('outside the site')
+    const file = path === '/ahiru-shogi/' ? '/index.html' : path.slice(12), body = readFileSync(`_site${file}`)
     r.writeHead(200, { 'Content-Type': types[extname(file)] || 'text/plain' }); r.end(body)
   } catch { r.writeHead(404); r.end() }
 }).listen(18790, '127.0.0.1')
-const SITE = 'http://127.0.0.1:18790/ahiru/', APP = 'http://127.0.0.1:18791/'
+const SITE = 'http://127.0.0.1:18790/ahiru-shogi/', APP = 'http://127.0.0.1:18791/'
 const app = spawn(process.env.AHIRU || 'bin/ahiru', ['-local', '-addr', '127.0.0.1:18791', '-data', mkdtempSync(`${tmpdir()}/ahiru-e2e-`)], { stdio: 'inherit' })
 // Two test browsers on one Mac cannot look up each other's hidden local addresses, so show them.
 for (let i = 0; i < 50 && !await fetch(APP).catch(() => null); i++) await new Promise((done) => setTimeout(done, 100))
@@ -50,7 +50,7 @@ async function agrees() {
     const flip = (m) => !q.mirror ? m : m[1] === '*' ? m.slice(0, 2) + (10 - m[2]) + m.slice(3) : `${10 - m[0]}${m[1]}${10 - m[2]}${m.slice(3)}`
     asks.push(['api/mate', q], ['api/mate', { ...q, moves: [flip(p.line[0])] }], ['api/mate/line', q], ['api/replay', { sfen: p.sfen, mirror: q.mirror, moves: [flip(p.line[0])] }])
   }
-  const ours = await page.evaluate(async (list) => { const { ask } = await import('/ahiru/engine.js'), out = []; for (const [path, q] of list) out.push(await ask(path, q).catch(() => 'refused')); return out }, asks)
+  const ours = await page.evaluate(async (list) => { const { ask } = await import('/ahiru-shogi/engine.js'), out = []; for (const [path, q] of list) out.push(await ask(path, q).catch(() => 'refused')); return out }, asks)
   for (const [i, [path, q]] of asks.entries()) {
     const r = await fetch(APP + path, { method: 'POST', body: JSON.stringify(q) }), want = r.ok ? await r.json() : 'refused'
     for (const x of [want, ours[i]]) (x.position || x).legal?.sort()
@@ -106,7 +106,7 @@ async function cheats() {
   const key = /#g=(\w+)/.exec(await a.inputValue('#link'))[1]
   const b = await c.newPage(); await b.goto(`${SITE}style.css`)
   await b.evaluate(async (k) => {
-    const { joinRoom } = await import('/ahiru/vendor/p2p-core/p2p-core.js')
+    const { joinRoom } = await import('/ahiru-shogi/vendor/p2p-core/p2p-core.js')
     window.room = joinRoom({ app: 'ahiru', room: k, password: k, protocol: 1, mode: 'tabs', server: false }); room.onMessage('state', () => {})
     await new Promise((done) => room.onPeerJoin(done))
   }, key)

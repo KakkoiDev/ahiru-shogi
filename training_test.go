@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -96,9 +98,18 @@ func TestTrapsHoldUp(t *testing.T) {
 func TestPuzzlesAreProven(t *testing.T) {
 	t.Parallel()
 	list := read[[]puzzle](t, "puzzles.json")
-	if len(list) < 200 {
+	if len(list) < 400 {
 		t.Errorf("only %d puzzles", len(list))
 	}
+	b, err := os.ReadFile("testdata/puzzle-games.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var games map[int]string
+	if err := json.Unmarshal(b, &games); err != nil {
+		t.Fatal(err)
+	}
+	duck := read[map[string][]step](t, "steps.json")
 	seen := map[string]bool{}
 	for _, p := range list {
 		if seen[p.SFEN] || seen[p.view(true).SFEN] {
@@ -107,6 +118,17 @@ func TestPuzzlesAreProven(t *testing.T) {
 		seen[p.SFEN] = true
 	}
 	spread(t, list, func(e *engine, p puzzle) {
+		// The position comes from the bots' game, and one of them had played the whole Duck before it.
+		moves, side := strings.Fields(games[p.ID]), strings.Fields(p.Source)[0]
+		if at, err := e.position("", moves); err != nil || bare(at.SFEN) != bare(p.SFEN) {
+			t.Errorf("puzzle %d is not from its game: %v", p.ID, err)
+		}
+		parity := map[string]int{"sente": 0, "gote": 1}[side]
+		for _, s := range duck[side] {
+			if !played(moves, s.Move, parity) {
+				t.Errorf("puzzle %d: %s never played %s", p.ID, side, s.Move)
+			}
+		}
 		if p.ID%2 == 0 {
 			p = p.view(true)
 		}

@@ -11,4 +11,5 @@ const swap = (from, to) => { if (!page.includes(from)) throw new Error(`index.ht
 swap('<html lang="en"', '<html lang="en" data-engine="browser"')
 swap('<meta charset="utf-8">', `<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="referrer" content="no-referrer">`)
 swap('href="/icon.svg"', 'href="icon.svg"'); swap('href="/style.css"', 'href="style.css"'); swap('src="/app.js"', 'src="app.js"')
+rmSync('_site/recorder.js') // only the owner's server records games
 writeFileSync('_site/index.html', page)

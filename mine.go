@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"math/rand/v2"
@@ -21,10 +22,13 @@ type puzzle struct {
 	First  []string `json:"first"`  // every first move that mates in time
 	Line   []string `json:"line"`   // one of them, against the longest defence
 	Source string   `json:"source"` // which side had the Duck, and after how many moves the position arose
+	game   []string // the bots' moves up to the position, kept in testdata so that the tests can check where it is from
 }
 
+const firstPuzzle = 1001 // 1 to 548 were an older set, and saved progress knows puzzles by number
+
 // mine plays fast engine games that begin with the Duck and keeps positions with a proven mate, as Schness does
-// with its own games. Seeds make the games varied; the proofs make the puzzles right.
+// with its own games. One side always plays the Duck, and only positions after its tenth move count. Seeds make the games varied; the proofs make the puzzles right.
 func mine(path, out string, games int, limit time.Duration) error {
 	var steps map[string][]step
 	b, err := files.ReadFile("static/steps.json")
@@ -76,8 +80,10 @@ func mine(path, out string, games int, limit time.Duration) error {
 		return strings.Compare(a.SFEN, b.SFEN)
 	})
 	count := map[int]int{}
+	from := map[int]string{}
 	for i := range list {
-		list[i].ID = i + 1
+		list[i].ID = firstPuzzle + i
+		from[list[i].ID] = strings.Join(list[i].game, " ")
 		count[list[i].Mate]++
 	}
 	log.Printf("%d games, puzzles by length: %v", played, count)
@@ -96,7 +102,11 @@ func mine(path, out string, games int, limit time.Duration) error {
 		text.WriteByte('\n')
 	}
 	text.WriteString("]\n")
-	return os.WriteFile(out, []byte(text.String()), 0o644)
+	kept, err := json.MarshalIndent(from, "", " ")
+	if err != nil {
+		return err
+	}
+	return errors.Join(os.WriteFile(out, []byte(text.String()), 0o644), os.WriteFile("testdata/puzzle-games.json", append(kept, '\n'), 0o644))
 }
 
 func mineGame(e *engine, steps map[string][]step, id int) (*puzzle, error) {
@@ -109,6 +119,7 @@ func mineGame(e *engine, steps map[string][]step, id int) (*puzzle, error) {
 	skills := [2]int{rng.IntN(16) - 6, rng.IntN(16) - 6}
 	var moves []string
 	var seen []position
+	set := 0 // moves played when the Duck was complete
 	for len(moves) < 180 {
 		p, err := e.position("", moves)
 		if err != nil {
@@ -121,7 +132,9 @@ func mineGame(e *engine, steps map[string][]step, id int) (*puzzle, error) {
 		if len(moves)%2 == parity {
 			if i := slices.IndexFunc(todo, func(s step) bool { return slices.Contains(p.Legal, s.Move) }); i >= 0 && !p.Check {
 				moves = append(moves, todo[i].Move)
-				todo = slices.Delete(todo, i, i+1)
+				if todo = slices.Delete(todo, i, i+1); len(todo) == 0 {
+					set = len(moves)
+				}
 				continue
 			}
 		}
@@ -134,11 +147,14 @@ func mineGame(e *engine, steps map[string][]step, id int) (*puzzle, error) {
 		}
 		moves = append(moves, m)
 	}
+	if set == 0 {
+		return nil, nil // the other side never let the Duck be finished
+	}
 	want := id%3 + 1 // the lengths in turn, so that the set is not all mates in one
 	var best *puzzle
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for i := len(seen) - 1; i >= 20 && i > len(seen)-14; i-- {
+	for i := len(seen) - 1; i >= set && i > len(seen)-14; i-- {
 		p := seen[i]
 		p.SFEN = bare(p.SFEN) + " 1"
 		if len(p.Legal) == 0 {
@@ -177,7 +193,7 @@ func mineGame(e *engine, steps map[string][]step, id int) (*puzzle, error) {
 			if len(line) != 2*n-1 {
 				return nil, fmt.Errorf("line of %d moves for a mate in %d", len(line), n)
 			}
-			best = &puzzle{Mate: n, SFEN: p.SFEN, First: won, Line: line, Source: fmt.Sprintf("%s Duck, after %d moves", side, i)}
+			best = &puzzle{Mate: n, SFEN: p.SFEN, First: won, Line: line, Source: fmt.Sprintf("%s Duck, after %d moves", side, i), game: slices.Clone(moves[:i])}
 			break
 		}
 		if best != nil && best.Mate == want {

@@ -4,7 +4,7 @@ Learn the Duck shogi opening (アヒル戦法) and play it against Fairy-Stockfi
 
 There are two ways to run it, from the same files:
 
-- **Public page**: https://kakkoidev.github.io/ahiru/. Everything runs in your browser, the engine too, and your history
+- **Public page**: https://kakkoidev.github.io/ahiru-shogi/. Everything runs in your browser, the engine too, and your history
   stays there.
 - **Your own server**: a small Go program behind `tailscale serve`. Only the owner's Tailscale account gets in, and the
   history of all your devices is kept in one place.
@@ -12,7 +12,8 @@ There are two ways to run it, from the same files:
 - **Order**: your ten moves as sente or gote, with or without hints.
 - **Lines**: five known continuations with the reason for each move. `static/lines.json` names each source.
 - **Traps**: traps to set and gotchas to avoid, one decision each (`static/traps.json`).
-- **Mates**: proven puzzles from engine games that begin with the Duck (`static/puzzles.json`). Every move gives check,
+- **Mates**: proven puzzles from games between two bots, one of which played the whole Duck before the position arose
+  (`static/puzzles.json`; the games are in `testdata/puzzle-games.json`). Every move gives check,
   and any move that still mates in time is right.
 - **Play**: a game at four strengths. The next Duck move is marked, with a warning when it ignores a threat.
 - **Friends**: a game with a person, by invite link. The link is the other seat. Your own server offers two kinds:
@@ -20,7 +21,11 @@ There are two ways to run it, from the same files:
     who has it and can reach the server.
   - *for anyone*: the link opens the public page, and the two browsers talk directly
     ([p2p-core](https://github.com/KakkoiDev/p2p-core), found through public relays). Each side checks the other's moves.
-    Moves cross while both have the game open. Some mobile and office networks block direct links.
+    Moves cross while both have the game open, and the page says how the two are connected. Some mobile and office
+    networks block direct links; as on Schness, the public page then tries the owner's relay, which has to list this site.
+- **Record** (your own server only): put in a game you played elsewhere, moving the pieces of both sides. Go back to
+  correct a move, name the opponent, keep or delete each game. **Analyse** scores every position and marks your mistakes.
+- **Mistakes** (your own server only): those mistakes as puzzles. Any move about as good as the engine's is right.
 - **History**: every game and training, with wrong tries, hints and times. Step through them, or download it all.
 
 ## What is kept
@@ -31,7 +36,9 @@ On the public page: in your browser only. On your own server: in `~/Library/Appl
   `session`. In a `move`, `ok: false` is a wrong try. Nothing is rewritten.
 - `games/<id>.json`: each game with a friend, with the time of every move. `token` is the invite link's key.
 
-**Download everything** gives both in one JSON file, without the keys.
+- `recorded/<id>.json`: each game put in by hand, with its analysis.
+
+**Download everything** gives all of it in one JSON file, without the keys.
 
 ## Develop
 
