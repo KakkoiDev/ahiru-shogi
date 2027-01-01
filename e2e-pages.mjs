@@ -20,7 +20,8 @@ const site = createServer((q, r) => {
     r.writeHead(200, { 'Content-Type': types[extname(file)] || 'text/plain' }); r.end(body)
   } catch { r.writeHead(404); r.end() }
 }).listen(18790, '127.0.0.1')
-const SITE = 'http://127.0.0.1:18790/ahiru-shogi/', APP = 'http://127.0.0.1:18791/'
+const SITE = process.env.SITE || 'http://127.0.0.1:18790/ahiru-shogi/' // SITE=https://… tests the published page
+const APP = 'http://127.0.0.1:18791/'
 const app = spawn(process.env.AHIRU || 'bin/ahiru', ['-local', '-addr', '127.0.0.1:18791', '-data', mkdtempSync(`${tmpdir()}/ahiru-e2e-`)], { stdio: 'inherit' })
 // Two test browsers on one Mac cannot look up each other's hidden local addresses, so show them.
 for (let i = 0; i < 50 && !await fetch(APP).catch(() => null); i++) await new Promise((done) => setTimeout(done, 100))
