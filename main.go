@@ -259,12 +259,13 @@ func main() {
 	path := flag.String("engine", filepath.Join(home, "Code/ahiru/bin/fairy-stockfish"), "the Fairy-Stockfish program")
 	data := flag.String("data", filepath.Join(home, "Library/Application Support/Ahiru"), "where games and training are kept")
 	local := flag.Bool("local", false, "no Tailscale sign-in check (tests on this Mac only)")
-	mineOut := flag.String("mine", "", "make puzzles from new engine games, write them to this file, and stop")
+	mineOut := flag.String("mine", "", "make puzzles from new engine games, add them to this file, and stop")
 	games := flag.Int("games", 400, "with -mine: how many games")
 	limit := flag.Duration("for", 50*time.Second, "with -mine: start no new game after this long")
+	both := flag.Bool("both", false, "with -mine: both bots play the Duck, not one")
 	flag.Parse()
 	if *mineOut != "" {
-		if err := mine(*path, *mineOut, *games, *limit); err != nil {
+		if err := mine(*path, *mineOut, *games, *limit, *both); err != nil {
 			log.Fatal(err)
 		}
 		return

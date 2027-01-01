@@ -12,7 +12,8 @@ There are two ways to run it, from the same files:
 - **Order**: your ten moves as sente or gote, with or without hints.
 - **Lines**: five known continuations with the reason for each move. `static/lines.json` names each source.
 - **Traps**: traps to set and gotchas to avoid, one decision each (`static/traps.json`).
-- **Mates**: proven puzzles from games between two bots, one of which played the whole Duck before the position arose
+- **Mates**: proven puzzles from games between two bots, one of which, and sometimes both, played the whole Duck before the
+  position arose
   (`static/puzzles.json`; the games are in `testdata/puzzle-games.json`). Every move gives check,
   and any move that still mates in time is right.
 - **Play**: a game at four strengths. The next Duck move is marked, with a warning when it ignores a threat.
@@ -52,8 +53,9 @@ bin/ahiru -local -addr 127.0.0.1:18769    # a copy without the Tailscale sign-in
 ```
 
 The tests prove every puzzle again, and check with the engine that each trap's answer is good and its mistake is not.
-To make a new puzzle set: `bin/ahiru -mine static/puzzles.json -games 100000 -for 3m`. That changes the puzzle numbers,
-which saved progress uses.
+To add puzzles: `bin/ahiru -mine static/puzzles.json -games 100000 -for 3m`, and with `-both` for games in which
+both bots play the Duck. New puzzles are added at the end, because saved progress knows them by number. Delete the file
+and `testdata/puzzle-games.json` to start over.
 
 The engine is the rulebook: legal moves, check and mate come from it (`engine.go`; `static/engine.js` in the browser). The move order is `static/steps.json`.
 

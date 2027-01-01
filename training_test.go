@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -110,6 +111,12 @@ func TestPuzzlesAreProven(t *testing.T) {
 		t.Fatal(err)
 	}
 	duck := read[map[string][]step](t, "steps.json")
+	var ofBoth atomic.Int32
+	defer func() {
+		if n := ofBoth.Load(); n < 100 {
+			t.Errorf("only %d puzzles where both played the Duck", n)
+		}
+	}()
 	seen := map[string]bool{}
 	for _, p := range list {
 		if seen[p.SFEN] || seen[p.view(true).SFEN] {
@@ -118,15 +125,21 @@ func TestPuzzlesAreProven(t *testing.T) {
 		seen[p.SFEN] = true
 	}
 	spread(t, list, func(e *engine, p puzzle) {
-		// The position comes from the bots' game, and one of them had played the whole Duck before it.
+		// The position comes from the bots' game, and one of them, or both, had played the whole Duck before it.
 		moves, side := strings.Fields(games[p.ID]), strings.Fields(p.Source)[0]
 		if at, err := e.position("", moves); err != nil || bare(at.SFEN) != bare(p.SFEN) {
 			t.Errorf("puzzle %d is not from its game: %v", p.ID, err)
 		}
-		parity := map[string]int{"sente": 0, "gote": 1}[side]
-		for _, s := range duck[side] {
-			if !played(moves, s.Move, parity) {
-				t.Errorf("puzzle %d: %s never played %s", p.ID, side, s.Move)
+		sides := []string{side}
+		if side == "both" {
+			sides = []string{"sente", "gote"}
+			ofBoth.Add(1)
+		}
+		for _, side := range sides {
+			for _, s := range duck[side] {
+				if !played(moves, s.Move, map[string]int{"sente": 0, "gote": 1}[side]) {
+					t.Errorf("puzzle %d: %s never played %s", p.ID, side, s.Move)
+				}
 			}
 		}
 		if p.ID%2 == 0 {
