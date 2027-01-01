@@ -21,6 +21,16 @@ func testEngine(t *testing.T) *engine {
 	return e
 }
 
+func testApp(t *testing.T, data, login string) *app {
+	t.Helper()
+	a, err := newApp("bin/fairy-stockfish", data, login)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a.close)
+	return a
+}
+
 func TestPositionsAndRules(t *testing.T) {
 	t.Parallel()
 	e := testEngine(t)
@@ -117,7 +127,7 @@ func TestEngineRepliesAndAdvice(t *testing.T) {
 
 func TestSignInAndRoutes(t *testing.T) {
 	t.Parallel()
-	h := handler(testEngine(t), "me@example")
+	h := testApp(t, t.TempDir(), "me@example").handler()
 	do := func(method, path, login, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Header.Set("Tailscale-User-Login", login)
@@ -130,6 +140,9 @@ func TestSignInAndRoutes(t *testing.T) {
 		code                      int
 	}{
 		{"GET", "/", "", "", 403}, {"GET", "/", "other", "", 403}, {"POST", "/api/position", "other", "{}", 403},
+		{"POST", "/api/games/new", "other", "{}", 403}, {"POST", "/api/games", "other", "{}", 403}, {"POST", "/api/record", "other", "{}", 403},
+		{"POST", "/api/records", "other", "{}", 403}, {"GET", "/api/export", "other", "", 403}, {"GET", "/g/nothing", "other", "", 404},
+		{"GET", "/index.html", "other", "", 403}, {"GET", "/app.js", "other", "", 200},
 		{"GET", "/", "me@example", "", 200}, {"GET", "/steps.json", "me@example", "", 200},
 		{"POST", "/api/position", "me@example", `{"moves":["2g2f"]}`, 200},
 		{"POST", "/api/position", "me@example", `{"moves":["2g2e"]}`, 422},

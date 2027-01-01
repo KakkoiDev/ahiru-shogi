@@ -9,6 +9,19 @@ Open it from App Home, or at port 8447 of this Mac's Tailscale address. Only the
 - **Mates**: proven puzzles from engine games that begin with the Duck (`static/puzzles.json`). Every move gives check,
   and any move that still mates in time is right.
 - **Play**: a game at four strengths. The next Duck move is marked, with a warning when it ignores a threat.
+- **Friends**: a game with a person. The invite link is the other seat: it opens that one game and nothing else, for
+  anyone who has it and can reach this Mac over Tailscale.
+- **History**: every game and training, with wrong tries, hints and times. Step through them, or download it all.
+
+## What is kept
+
+In `~/Library/Application Support/Ahiru` (`-data`), readable by the Mac's user only:
+
+- `records.jsonl`: one event a line (`start`, `move`, `reply`, `undo`, `hint`, `answer`, `level`, `end`), grouped by
+  `session`. In a `move`, `ok: false` is a wrong try. Nothing is rewritten.
+- `games/<id>.json`: each game with a friend, with the time of every move. `token` is the invite link's key.
+
+**Download everything** gives both in one JSON file, without the keys.
 
 ## Develop
 

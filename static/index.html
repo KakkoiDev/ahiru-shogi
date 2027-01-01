@@ -4,9 +4,9 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ahiru trainer</title>
 <meta name="theme-color" content="#2f6f6a">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css">
-<script src="app.js" type="module"></script>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" type="module"></script>
 </head>
 <body>
 <header class="top">
@@ -17,6 +17,8 @@
     <button type="button" data-mode="traps">Traps</button>
     <button type="button" data-mode="mates">Mates</button>
     <button type="button" data-mode="play">Play</button>
+    <button type="button" data-mode="friends">Friends</button>
+    <button type="button" data-mode="history">History</button>
   </nav>
 </header>
 <main>
@@ -37,18 +39,31 @@
       <button type="button" id="new">Start again</button>
       <button type="button" id="undo">Take back</button>
       <button type="button" id="copy">Copy position</button>
+      <button type="button" id="resign">Resign</button>
+      <button type="button" id="back">Back</button>
+      <button type="button" id="forward" class="primary">Forward</button>
+    </div>
+    <div id="invite" class="invite" hidden>
+      <label for="link">Invite link</label>
+      <div class="buttons"><input id="link" readonly><button type="button" id="share" class="primary">Copy link</button></div>
+      <p>Whoever has this link plays the other side. It opens only this game, on a device that can reach this Mac over Tailscale.</p>
     </div>
     <div class="controls">
       <label data-for="lines traps">Lesson <select id="lesson"></select></label>
       <label data-for="mates">Length <select id="length"><option value="0">Any</option><option value="1">1 move</option><option value="2">2 moves</option><option value="3">3 moves</option></select></label>
       <label data-for="mates" class="check"><input type="checkbox" id="hide"> Hide the length</label>
       <label data-for="mates" class="check"><input type="checkbox" id="auto"> Next one by itself</label>
+      <label data-for="friends">New game as <select id="friend-side"><option value="random">Either side</option><option value="sente">Sente (first)</option><option value="gote">Gote (second)</option></select></label>
+      <button type="button" data-for="friends" id="friend-new">Create a game</button>
+      <label data-for="history">Show <select id="filter"><option value="">Everything</option><option value="friends">Games with friends</option><option value="play">Games with the engine</option><option value="mate">Mates</option><option value="trap">Traps</option><option value="line">Lines</option><option value="learn">Order</option></select></label>
+      <a data-for="history" href="/api/export" download="ahiru-history.json">Download everything</a>
       <label data-for="learn play">You play <select id="side"><option value="sente">Sente (first)</option><option value="gote">Gote (second)</option></select></label>
       <label data-for="play">Opponent <select id="level"><option value="gentle">Gentle</option><option value="easy">Easy</option><option value="club">Club</option><option value="strong">Strong</option></select></label>
       <label data-for="learn play" class="check"><input type="checkbox" id="hints"> Show the next move</label>
     </div>
     <h2 id="list-title"></h2>
     <ol id="steps" class="steps"></ol>
+    <div id="rows" class="rows"></div>
     <p id="source" class="source" hidden></p>
     <details>
       <summary>About the Duck</summary>
@@ -64,6 +79,10 @@
     </details>
   </section>
 </main>
+<dialog id="sure" aria-labelledby="sure-title">
+  <h2 id="sure-title">Resign this game?</h2>
+  <div class="buttons"><button type="button" value="yes" class="primary">Resign</button><button type="button" value="">Keep playing</button></div>
+</dialog>
 <dialog id="promote" aria-labelledby="promote-title">
   <h2 id="promote-title">Promote this piece?</h2>
   <div class="buttons"><button type="button" value="+" class="primary">Promote</button><button type="button" value="">Keep as it is</button></div>

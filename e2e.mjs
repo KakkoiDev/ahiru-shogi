@@ -2,21 +2,22 @@
 // Playwright comes from PLAYWRIGHT (a folder holding node_modules), by default Minimaton's e2e folder.
 import { createRequire } from 'node:module'
 import { spawn } from 'node:child_process'
-import { homedir } from 'node:os'
+import { mkdtempSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import assert from 'node:assert/strict'
 const require = createRequire((process.env.PLAYWRIGHT || `${homedir()}/Code/minimaton/main/e2e`) + '/x.js')
 const { chromium } = require('playwright')
-const shots = process.argv[2], ports = [18769, 18770, 18771, 18772] // a few copies, so that the tests do not wait for one engine
-const apps = ports.map((port) => spawn(new URL(process.env.AHIRU || 'bin/ahiru', import.meta.url).pathname, ['-local', '-addr', `127.0.0.1:${port}`], { stdio: 'inherit' }))
+const shots = process.argv[2], ports = [18769, 18770, 18771, 18772, 18773, 18774] // a few copies, so that the tests do not wait for one engine
+const apps = ports.map((port) => spawn(new URL(process.env.AHIRU || 'bin/ahiru', import.meta.url).pathname, ['-local', '-addr', `127.0.0.1:${port}`, '-data', mkdtempSync(`${tmpdir()}/ahiru-e2e-`)], { stdio: 'inherit' }))
 let opened = 0
 const browser = await chromium.launch()
 const shot = (page, name) => shots && page.screenshot({ path: `${shots}/${name}.png`, fullPage: true })
 const errors = []
-async function open(options) {
+async function open(options, link) {
   const context = await browser.newContext(options)
   // The pauses between moves in a lesson are for people: a tenth is enough here.
   await context.addInitScript(() => { const real = setTimeout; window.setTimeout = (f, ms, ...rest) => real(f, ms / 10, ...rest) })
-  const page = await context.newPage(), url = `http://127.0.0.1:${ports[opened++ % ports.length]}/`
+  const page = await context.newPage(), url = link || `http://127.0.0.1:${ports[opened++ % ports.length]}/`
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   page.on('pageerror', (e) => errors.push(String(e)))
   for (let i = 0; ; i++) { try { await page.goto(url); break } catch (e) { if (i > 30) throw e; await new Promise((r) => setTimeout(r, 100)) } }
@@ -167,6 +168,82 @@ async function mates(length, options, name) {
   await fits(page, 'mates')
   await page.context().close()
 }
+/** Two people, one link: the owner creates a game, the guest opens the link, both move, one resigns. */
+async function withAFriend() {
+  const owner = await open({ viewport: { width: 1200, height: 900 } })
+  await owner.click('[data-mode=friends]')
+  await owner.selectOption('#friend-side', 'sente')
+  await owner.click('#friend-new')
+  await owner.waitForFunction(() => /\/g\/\w{20,}$/.test(document.getElementById('link').value))
+  assert.match(await status(owner), /has not opened the link yet/)
+  await shot(owner, 'friends-owner')
+  const link = await owner.inputValue('#link')
+  const guest = await open({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true }, link)
+  await guest.waitForFunction(() => /is to move/.test(document.getElementById('status').textContent))
+  assert.equal(await guest.locator('.seg').isVisible(), false, 'a guest sees only the game')
+  assert.equal(await guest.locator('#invite').isVisible(), false)
+  await owner.waitForFunction(() => document.getElementById('status').textContent === 'Your move.')
+  const seen = (page, n) => page.waitForFunction((c) => document.querySelectorAll('#steps li').length === c, n)
+  await play(guest, '3c3d'); assert.equal(await guest.locator('#steps li').count(), 0, 'not the guest\'s turn')
+  const moves = ['7g7f', '3c3d', '2g2f', '4c4d']
+  for (const [i, move] of moves.entries()) {
+    const [now, then] = i % 2 ? [guest, owner] : [owner, guest]
+    await now.waitForFunction(() => /^Your move/.test(document.getElementById('status').textContent))
+    await play(now, move)
+    await Promise.all([seen(now, i + 1), seen(then, i + 1)])
+  }
+  await shot(guest, 'friends-guest')
+  await fits(guest, 'guest')
+  // Both come back to the same game.
+  await Promise.all([owner.reload(), guest.reload()])
+  await Promise.all([seen(owner, 4), seen(guest, 4)])
+  await guest.click('#resign'); await guest.click('#sure button[value=yes]')
+  await owner.waitForFunction(() => /Resignation. You win!/.test(document.getElementById('status').textContent))
+  assert.match(await status(guest), /wins/)
+  assert.equal(await owner.locator('#invite').isVisible(), false)
+  await owner.click('[data-mode=history]')
+  await owner.waitForFunction(() => document.querySelectorAll('#rows button').length > 0)
+  await owner.selectOption('#filter', 'friends')
+  assert.match(await owner.locator('#rows button').first().textContent(), /a friend.*Resignation/)
+  await owner.context().close(); await guest.context().close()
+}
+/** What was played and trained comes back in the history, wrong tries included, and can be stepped through. */
+async function keeps(options, name) {
+  const page = await open(options)
+  await play(page, '2g2f'); await play(page, '7g7f')
+  await page.click('[data-mode=traps]'); await page.selectOption('#lesson', traps[0].id)
+  await page.waitForFunction((ask) => document.getElementById('status').textContent === ask, traps[0].ask); await idle(page)
+  await act(page, traps[0].mistake); await idle(page); await act(page, traps[0].good[0]); await over(page)
+  await page.waitForFunction((id) => JSON.parse(localStorage.getItem('ahiru-trainer')).done[`trap:${id}`], traps[0].id)
+  await page.click('[data-mode=mates]'); await idle(page); await page.click('#answer'); await over(page)
+  await page.click('[data-mode=play]')
+  await page.waitForFunction(() => /^Your move/.test(document.getElementById('status').textContent))
+  await play(page, '2g2f'); await page.waitForFunction(() => JSON.parse(localStorage.getItem('ahiru-trainer')).moves.length === 2)
+  await page.reload(); await page.waitForFunction(() => /^Your move/.test(document.getElementById('status').textContent))
+  await play(page, '2f2e'); await page.waitForFunction(() => JSON.parse(localStorage.getItem('ahiru-trainer')).moves.length === 4)
+  await page.click('[data-mode=history]')
+  await page.waitForFunction(() => document.querySelectorAll('#rows button').length >= 4)
+  const session = async (kind, text) => { await page.selectOption('#filter', kind); const row = page.locator('#rows button').filter({ hasText: text }).first(); await row.click(); await page.locator('#forward').waitFor() }
+  await session('play', 'Against the engine')
+  assert.equal(await page.locator('#steps li').count(), 4, 'one game, before and after the reload')
+  await session('learn', '1 wrong try')
+  await session('mate', 'answer shown')
+  const n = await page.locator('#steps li').count()
+  for (let i = 0; i < n; i++) { await page.click('#forward'); await page.waitForFunction((c) => document.querySelectorAll('#steps .done, #steps .next').length === c, i + 1) }
+  await page.waitForFunction(() => document.querySelector('.sq.check')) // the mate is on the board
+  await session('trap', traps[0].title)
+  assert.match(await status(page), /finished · 1 wrong try/)
+  assert.equal(await page.locator('#steps .wrong').count(), 1)
+  await page.click('#forward'); await page.click('#forward')
+  await page.waitForFunction(() => /your rook/.test(document.querySelector('[data-at="8f"]').ariaLabel))
+  await page.selectOption('#filter', '')
+  await shot(page, `${name}-history`)
+  await fits(page, 'history')
+  const saved = await page.evaluate(() => fetch('/api/export').then((r) => r.json()))
+  assert.ok(saved.events.length > 10)
+  assert.equal(await page.evaluate(() => localStorage.getItem('ahiru-records')), '[]', 'nothing waits to be saved')
+  await page.context().close()
+}
 // Given positions: promotion, a drop, mate and an illegal move.
 async function special() {
   const page = await open({})
@@ -193,7 +270,8 @@ async function special() {
 try {
   const desk = { viewport: { width: 1200, height: 900 } }, phone = { viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true, colorScheme: 'dark' }
   await Promise.all([learn('sente', desk, 'desktop'), learn('gote', phone, 'phone'), game('sente', desk, 'desktop'), game('gote', phone, 'phone'), special(),
-    allLines(desk, 'desktop'), allTraps(phone, 'phone'), mates(1, desk, 'desktop1'), mates(2, phone, 'phone'), mates(3, desk, 'desktop')])
+    allLines(desk, 'desktop'), allTraps(phone, 'phone'), mates(1, desk, 'desktop1'), mates(2, phone, 'phone'), mates(3, desk, 'desktop'),
+    withAFriend(), keeps(phone, 'phone')])
   assert.deepEqual(errors, [])
   console.log('browser test passed')
 } finally { await browser.close(); for (const app of apps) app.kill() }

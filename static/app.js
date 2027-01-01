@@ -1,4 +1,4 @@
-// One board, five kinds of training. The server's engine is the rulebook: it gives the legal moves and judges mates.
+// One board for training, games and replays. The server's engine is the rulebook: it gives the legal moves and judges mates.
 // Each mode says what a move does; this file draws the board and passes moves on. "Order" plays only your own moves,
 // so its board is kept here.
 const $ = (id) => document.getElementById(id)
@@ -8,14 +8,15 @@ const START = 'lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1'
 const KEY = 'ahiru-trainer'
 const PAUSE = 750 // before the other side answers in a lesson
 const LOSS = 400 // centipawns. In test games ordinary Duck moves cost up to 284; ignoring a bishop attack on the rook cost 747.
-const json = async (name) => (await fetch(name)).json()
+const guest = location.pathname.match(/^\/g\/(\w+)$/)?.[1] // an invite link: this page is one game, and nothing else
+const json = async (name) => (await fetch(`/${name}`)).json()
 const [steps, lines, traps, puzzles] = await Promise.all(['steps.json', 'lines.json', 'traps.json', 'puzzles.json'].map(json))
 
 // --- what is kept: settings, the game in progress, and what you have finished
 
-const prefs = { mode: 'learn', side: 'sente', level: 'gentle', hints: true, moves: [], line: lines[0].id, trap: traps[0].id, length: 0, hide: false, auto: false, done: {} }
-try { Object.assign(prefs, JSON.parse(localStorage.getItem(KEY)) || {}) } catch { /* a fresh start */ }
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)) } catch { /* private window */ } }
+const prefs = { mode: 'learn', side: 'sente', level: 'gentle', hints: true, moves: [], line: lines[0].id, trap: traps[0].id, length: 0, hide: false, auto: false, done: {}, game: '', friend: '' }
+if (!guest) try { Object.assign(prefs, JSON.parse(localStorage.getItem(KEY)) || {}) } catch { /* a fresh start */ }
+const save = () => { if (!guest) try { localStorage.setItem(KEY, JSON.stringify(prefs)) } catch { /* private window */ } }
 const finished = (key) => prefs.done[key] === 1
 const finish = (key) => { prefs.done[key] = 1; save() }
 
@@ -47,7 +48,7 @@ function parse(sfen) {
   return { board, hand, side, sfen }
 }
 async function ask(path, body) {
-  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const r = await fetch(`/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
   if (!r.ok) throw new Error((await r.text()).trim() || `HTTP ${r.status}`)
   return r.json()
 }
@@ -65,12 +66,46 @@ async function run(work) {
   if (fresh()) { S.busy = false; draw() }
 }
 
+// --- the record: what you do goes to the Mac, for a later analysis. Events wait here until it has them.
+
+const QUEUE = 'ahiru-records'
+const record = {
+  session: '', kind: '', start: null, sending: false,
+  read() { try { return JSON.parse(localStorage.getItem(QUEUE)) || [] } catch { return [] } },
+  write(events) { try { localStorage.setItem(QUEUE, JSON.stringify(events)) } catch { /* private window: this page's memory only */ } this.memory = events },
+  /** A new go at something. It is kept from the first thing you do, so looking around leaves no trace. */
+  begin(kind, data, session = crypto.randomUUID()) { Object.assign(this, { session, kind, start: data && this.event('start', data, session, kind) }); return session },
+  event: (ev, data, session, kind) => ({ id: crypto.randomUUID(), session, kind, ev, at: new Date().toISOString(), data }),
+  add(ev, data = {}) {
+    if (!this.session) return
+    const events = this.memory || this.read()
+    if (this.start) events.push(this.start)
+    this.start = null
+    events.push(this.event(ev, data, this.session, this.kind))
+    this.write(events)
+    this.send()
+  },
+  async send() {
+    if (this.sending || guest) return
+    this.sending = true
+    try {
+      for (let events = this.memory || this.read(); events.length; events = this.memory || this.read()) {
+        const part = events.slice(0, 200)
+        await ask('api/record', { events: part })
+        const sent = new Set(part.map((e) => e.id))
+        this.write((this.memory || this.read()).filter((e) => !sent.has(e.id)))
+      }
+    } catch { setTimeout(() => this.send(), 15000) } finally { this.sending = false }
+  },
+}
+
 // --- the order: your ten moves, alone on the board
 
 const learn = {
   title: () => 'Your ten moves, without the opponent’s',
-  begin(count = 0) {
+  begin(count = 0, again = true) {
     turn++
+    if (again) record.begin('learn', { side: prefs.side, hints: prefs.hints })
     this.at = 0
     Object.assign(S, { me: prefs.side === 'sente' ? 'b' : 'w', pos: parse(START), legal: [], check: false, last: '', selected: '', hint: '', note: '', busy: false, over: false })
     while (this.at < count) this.apply()
@@ -85,7 +120,8 @@ const learn = {
   },
   move(move) {
     const want = this.next().move
-    if (move === want) { S.note = ''; this.apply() } else S.note = prefs.hints ? `Not yet. Next is ${pretty(want)}.` : 'That is not the next move. Try again, or show the next move.'
+    record.add('move', { move, ok: move === want })
+    if (move === want) { S.note = ''; this.apply(); if (S.over) record.add('end', { result: 'done' }) } else S.note = prefs.hints ? `Not yet. Next is ${pretty(want)}.` : 'That is not the next move. Try again, or show the next move.'
     draw(move.slice(2, 4))
   },
   next() { return steps[prefs.side][this.at] },
@@ -96,7 +132,7 @@ const learn = {
   list() { return steps[prefs.side].map((s, i) => ({ ...s, done: i < this.at, next: s === this.next() && prefs.hints, hidden: !prefs.hints && i >= this.at })) },
   listTitle: 'Your ten moves',
   canUndo() { return this.at > 0 },
-  undo() { this.begin(this.at - 1) },
+  undo() { record.add('undo', { to: this.at - 1 }); this.begin(this.at - 1, false) },
 }
 
 // --- lines: a known continuation, move by move, with the reason for each
@@ -107,6 +143,7 @@ const line = {
   title() { return this.lesson.title },
   begin() {
     this.at = 0
+    record.begin('line', { lesson: this.lesson.id, title: this.lesson.title, side: 'sente', base: this.lesson.start })
     Object.assign(S, { me: 'b', over: false })
     return run((fresh) => this.go(fresh))
   },
@@ -118,21 +155,23 @@ const line = {
       const moves = this.played(), p = await ask('api/position', { moves })
       if (!fresh()) return
       show(p, moves.at(-1))
-      if (this.at >= this.lesson.moves.length) { S.over = true; finish(`line:${this.lesson.id}`); return }
+      if (this.at >= this.lesson.moves.length) { S.over = true; finish(`line:${this.lesson.id}`); record.add('end', { result: 'done' }); return }
       if (this.mine()) return
       draw()
       await wait(PAUSE)
       if (!fresh()) return
+      if (this.at) record.add('reply', { move: this.want() })
       this.at++
     }
   },
   move(move) {
+    record.add('move', { move, ok: move === this.want() })
     if (move !== this.want()) { S.note = 'This line plays something else here. Try again, or press Hint.'; return draw(move.slice(2, 4)) }
     this.at++
     return run((fresh) => this.go(fresh))
   },
   want() { return this.lesson.moves[this.at]?.move },
-  answer() { return this.move(this.want()) },
+  answer() { record.add('answer'); return this.move(this.want()) },
   status() {
     const last = this.lesson.moves[this.at - 1]
     if (S.over) return last.why
@@ -152,6 +191,7 @@ const trap = {
   begin() {
     this.found = ''
     this.after = 0
+    record.begin('trap', { lesson: this.lesson.id, title: this.lesson.title, side: this.lesson.side, base: this.lesson.moves })
     Object.assign(S, { me: this.lesson.side === 'sente' ? 'b' : 'w', over: false })
     // The opponent's last move is played on the board, so that you see what changed.
     return run(async (fresh) => {
@@ -172,25 +212,28 @@ const trap = {
       if (!good.includes(move)) {
         const a = await ask('api/advice', { moves, move })
         if (!fresh()) return
-        if (move === mistake || a.loss > 90) { S.note = a.reply ? `${pretty(move)} allows ${pretty(a.reply)}. Look again.` : `${pretty(move)} is not good enough here. Look again.`; return }
+        if (move === mistake || a.loss > 90) { record.add('move', { move, ok: false, loss: a.loss, allows: a.reply }); S.note = a.reply ? `${pretty(move)} allows ${pretty(a.reply)}. Look again.` : `${pretty(move)} is not good enough here. Look again.`; return }
       }
       this.found = move
+      record.add('move', { move, ok: true })
       // What follows was prepared for the first answer.
       const line = [move, ...(move === good[0] ? this.lesson.after : [])]
       for (let n = 1; n <= line.length; n++) {
         const p = await ask('api/position', { moves: [...moves, ...line.slice(0, n)] })
         if (!fresh()) return
         show(p, line[n - 1]); this.after = n - 1
+        if (n > 1) record.add('reply', { move: line[n - 1] })
         S.over = true
         draw()
         if (n < line.length) await wait(PAUSE * 1.4)
         if (!fresh()) return
       }
       finish(`trap:${this.lesson.id}`)
+      record.add('end', { result: 'done' })
     })
   },
   want() { return this.lesson.good[0] },
-  answer() { return this.move(this.want()) },
+  answer() { record.add('answer'); return this.move(this.want()) },
   status() { return this.found ? `${pretty(this.found)}. ${this.lesson.learned}` : this.lesson.ask },
   list() { return this.found ? [this.found, ...this.lesson.after.slice(0, this.after)].map((move, i) => ({ move, why: '', done: true, them: i % 2 === 1 })) : [] },
   listTitle: 'What happened',
@@ -216,6 +259,7 @@ const mate = {
       this.mirror = Math.random() < 0.5
     }
     Object.assign(this, { moves: [], helped: false, result: '' })
+    record.begin('mate', { puzzle: this.puzzle.id, sfen: this.puzzle.sfen, mirror: this.mirror, mate: this.puzzle.mate })
     Object.assign(S, { me: this.puzzle.sfen.split(' ')[1], over: false })
     return run(async (fresh) => {
       const v = await ask('api/mate', this.ask([]))
@@ -227,6 +271,7 @@ const mate = {
     return run(async (fresh) => {
       const v = await ask('api/mate', this.ask([...this.moves, move]))
       if (!fresh()) return
+      record.add('move', { move, ok: v.ok })
       if (!v.ok) { S.note = v.check ? `${pretty(move)} gives check, but the king gets away.` : `${pretty(move)} does not give check. In these puzzles every move must.`; return }
       if (v.mate) { this.moves = v.moves; show(v.position, move); return this.solved(fresh) }
       // Your move first, then the defence.
@@ -236,11 +281,13 @@ const mate = {
       await wait(PAUSE)
       if (!fresh()) return
       this.moves = v.moves; show(v.position, v.moves.at(-1))
+      record.add('reply', { move: v.moves.at(-1) })
     })
   },
   async solved(fresh) {
     S.over = true
     this.result = this.helped ? 'helped' : 'solved'
+    record.add('end', { result: this.result })
     if (!this.helped) finish(`mate:${this.puzzle.id}`)
     draw()
     if (prefs.auto) { await wait(1800); if (fresh()) this.begin() }
@@ -248,16 +295,18 @@ const mate = {
   async want() { return (await ask('api/mate/line', this.ask(this.moves))).line[0] },
   answer() {
     this.helped = true
+    record.add('answer')
     return run(async (fresh) => {
       const { line } = await ask('api/mate/line', this.ask(this.moves))
       for (const move of line) {
         const moves = [...this.moves, move], p = await ask('api/mate/view', this.ask(moves))
         if (!fresh()) return
         this.moves = moves; show(p, move); draw()
+        record.add('reply', { move })
         await wait(PAUSE)
         if (!fresh()) return
       }
-      S.over = true; this.result = 'shown'
+      S.over = true; this.result = 'shown'; record.add('end', { result: 'shown' })
     })
   },
   length() { const n = this.puzzle.mate; return prefs.hide ? 'Find the mate' : `Mate in ${n} ${n === 1 ? 'move' : 'moves'}` },
@@ -280,6 +329,10 @@ const play = {
   begin(moves = []) {
     Object.assign(S, { me: prefs.side === 'sente' ? 'b' : 'w', over: false })
     this.keys = []
+    // A game you come back to goes on in the same record.
+    if (moves.length && prefs.game) record.begin('play', null, prefs.game)
+    else { prefs.game = record.begin('play', { side: prefs.side, level: prefs.level, base: moves }); save() }
+    this.kept = moves.length
     return this.load(moves)
   },
   load(moves) { return run((fresh) => this.go(moves, fresh)) },
@@ -292,14 +345,17 @@ const play = {
         this.keys[n] = { at: p.sfen.replace(/ \d+$/, ''), check: p.check }
         if (n === moves.length) show(p, moves.at(-1))
       }
+      for (; this.kept < moves.length; this.kept++) record.add(this.kept % 2 === (S.me === 'b' ? 0 : 1) ? 'move' : 'reply', { move: moves[this.kept] })
       prefs.moves = moves; save()
+      const before = this.end
       this.end = this.result(); S.over = Boolean(this.end)
+      if (this.end && !before) record.add('end', { result: this.end })
       if (S.over) return
       if (S.pos.side === S.me) { S.busy = false; draw(); return this.advise(fresh) }
       draw()
       const { move } = await ask('api/reply', { moves, level: prefs.level })
       if (!fresh()) return
-      if (move === 'resign' || move === 'win') { this.end = move === 'resign' ? 'Your opponent resigns. You win!' : 'Your opponent wins.'; S.over = true; return }
+      if (move === 'resign' || move === 'win') { this.end = move === 'resign' ? 'Your opponent resigns. You win!' : 'Your opponent wins.'; S.over = true; record.add('end', { result: this.end }); return }
       moves = [...moves, move]
     }
   },
@@ -343,15 +399,197 @@ const play = {
   canUndo: () => prefs.moves.length >= (S.me === 'b' ? 1 : 2),
   undo() { // back to your own previous turn
     const n = prefs.moves.length, mine = (n % 2 === 0) === (S.me === 'b')
-    return this.load(prefs.moves.slice(0, Math.max(0, n - (mine ? 2 : 1))))
+    const to = Math.max(0, n - (mine ? 2 : 1))
+    record.add('undo', { to })
+    this.kept = to; this.end = ''
+    return this.load(prefs.moves.slice(0, to))
   },
 }
-const modes = { learn, lines: line, traps: trap, mates: mate, play }
+// --- a game with a friend: the Mac keeps it; this page shows it and waits for the other side
+
+const ENDS = { mate: 'Checkmate', stuck: 'No legal moves', resign: 'Resignation', perpetual: 'Perpetual check', repetition: 'The same position four times' }
+const ending = (g) => `${ENDS[g.reason]}. ${!g.winner ? 'A draw.' : g.winner === g.you ? 'You win!' : `${g.opponent} wins.`}`
+const friends = {
+  game: null, games: [], problem: '',
+  key() { return guest ? { token: guest } : { id: prefs.friend } },
+  title() { return this.game ? `${this.game.you === 'sente' ? 'You are sente and move first' : 'You are gote and move second'} · against ${this.game.opponent === 'Your opponent' ? 'a friend' : this.game.opponent}` : 'A game with a person' },
+  async begin() {
+    const mark = ++turn
+    record.session = ''
+    this.game = null; this.problem = ''
+    Object.assign(S, { me: 'b', pos: parse(START), legal: [], check: false, last: '', selected: '', hint: '', note: '', busy: false, over: true })
+    draw()
+    if (!guest) {
+      try { this.games = await ask('api/games', {}) } catch (error) { this.problem = `The games did not load (${error.message}).` }
+      if (mark !== turn) return
+      if (!this.games.some((g) => g.id === prefs.friend)) prefs.friend = ''
+      draw()
+    }
+    if (guest || prefs.friend) this.watch(mark)
+  },
+  /** Asks the Mac for news until another screen or game is opened. */
+  async watch(mark) {
+    for (let since = -1, failed = 0; mark === turn;) {
+      try {
+        const g = await ask('api/game/watch', { ...this.key(), since })
+        if (mark !== turn) return
+        since = g.rev; failed = 0; this.problem = ''
+        this.take(g)
+        if (g.ended) return
+      } catch (error) {
+        if (mark !== turn) return
+        if (/no such game/.test(error.message)) { this.problem = 'This game does not exist any more.'; return draw() }
+        this.problem = 'The connection was lost. Trying again…'
+        draw()
+        await wait(Math.min(15000, 1000 * 2 ** failed++))
+      }
+    }
+  },
+  take(g) {
+    // Later news can overtake the answer to your own move.
+    if (this.game && g.id === this.game.id && g.rev < this.game.rev) return
+    const moved = !this.game || this.game.id !== g.id || this.game.moves.length !== g.moves.length
+    this.game = g
+    this.games = this.games.map((x) => (x.id === g.id ? g : x))
+    S.me = g.you === 'sente' ? 'b' : 'w'
+    S.over = Boolean(g.ended)
+    if (moved) { show(g.position, g.moves.at(-1)); S.note = '' }
+    if (S.pos.side !== S.me) S.legal = []
+    document.title = !S.over && S.pos.side === S.me ? 'Your move · Ahiru trainer' : 'Ahiru trainer'
+    draw()
+  },
+  async move(move) {
+    if (S.pos.side !== S.me) return
+    const mark = turn
+    S.busy = true; S.note = ''
+    draw()
+    try { const g = await ask('api/game/move', { ...this.key(), move, ply: this.game.moves.length }); if (mark === turn) this.take(g) } catch (error) { if (mark === turn) S.note = `That move was not played (${error.message}).` }
+    if (mark === turn) { S.busy = false; draw() }
+  },
+  async create() {
+    const { id } = await ask('api/games/new', { side: $('friend-side').value })
+    prefs.friend = id; save()
+    await this.begin()
+  },
+  async resign() {
+    if (!await choose('sure')) return
+    const mark = turn
+    try { const g = await ask('api/game/resign', this.key()); if (mark === turn) this.take(g) } catch (error) { if (mark === turn) { S.note = error.message; draw() } }
+  },
+  status() {
+    const g = this.game
+    if (this.problem) return this.problem
+    if (!g) return guest || prefs.friend ? 'Opening the game…' : 'Create a game, then send the link.'
+    if (g.ended) return ending(g)
+    if (!g.joined) return S.pos.side === S.me ? 'Your move. Your friend has not opened the link yet.' : 'Waiting for your friend to open the link and move.'
+    if (S.pos.side === S.me) return S.check ? 'You are in check. Your move.' : 'Your move.'
+    return `${g.opponent} is to move${g.here ? '' : ', but does not have the game open'}.`
+  },
+  list() { return this.game ? this.game.moves.map((move, i) => ({ move, why: '', done: true, them: (i % 2 === 0) !== (S.me === 'b') })) : [] },
+  listTitle: 'Moves',
+  rows() {
+    return guest ? [] : this.games.map((g) => ({
+      name: g.opponent === 'Your opponent' ? 'A friend' : g.opponent, when: g.created, current: g.id === prefs.friend,
+      more: g.ended ? ending(g) : `${g.moves.length} moves · ${(g.moves.length % 2 === 0) === (g.you === 'sente') ? 'your move' : 'their move'}`,
+      open: () => { prefs.friend = g.id; save(); friends.begin() },
+    }))
+  },
+}
+
+// --- history: everything you played and trained, to look at again
+
+const KINDS = { learn: 'Order', line: 'Line', trap: 'Trap', mate: 'Mate', play: 'Engine game', friends: 'Friend game' }
+const RESULTS = { done: 'finished', solved: 'solved', helped: 'solved with help', shown: 'answer shown' }
+const history = {
+  items_: [], chosen: null, at: 0, filter: '', problem: '', loading: false,
+  title() { return this.chosen ? `${KINDS[this.chosen.kind]} · ${new Date(this.chosen.when).toLocaleString()}` : 'Your games and training' },
+  async begin() {
+    const mark = ++turn
+    record.session = ''
+    Object.assign(this, { chosen: null, problem: '', loading: true })
+    Object.assign(S, { me: 'b', pos: parse(START), legal: [], check: false, last: '', selected: '', hint: '', note: '', busy: false, over: true })
+    draw()
+    try {
+      await record.send()
+      const [events, games] = await Promise.all([ask('api/records', {}), ask('api/games', {})])
+      if (mark !== turn) return
+      this.items_ = [...this.sessions(events), ...games.filter((g) => g.moves.length).map((g) => ({
+        kind: 'friends', when: g.created, name: `Against ${g.opponent === 'Your opponent' ? 'a friend' : g.opponent}`, side: g.you, moves: g.moves.map((move) => ({ move })), base: [], more: g.ended ? ending(g) : 'not finished',
+      }))].sort((a, b) => (a.when < b.when ? 1 : -1))
+    } catch (error) { if (mark === turn) this.problem = `The history did not load (${error.message}).` }
+    if (mark === turn) { this.loading = false; draw() }
+  },
+  /** One entry for each go: the moves that stood, and the wrong tries where they happened. */
+  sessions(events) {
+    const all = new Map()
+    for (const e of events) {
+      if (!all.has(e.session)) all.set(e.session, [])
+      all.get(e.session).push(e)
+    }
+    return [...all.values()].filter((list) => list[0].ev === 'start').map((list) => {
+      const { kind, at, data } = list[0], moves = []
+      let wrong = 0, hints = 0, result = ''
+      for (const { ev, data: d } of list.slice(1)) {
+        if (ev === 'undo') { const keep = Math.max(0, d.to - (data.base?.length || 0)); while (moves.filter((m) => !m.wrong).length > keep) moves.pop(); result = '' } else if (ev === 'hint') hints++
+        else if (ev === 'end') result = RESULTS[d.result] || d.result
+        else if (d?.move) { moves.push({ move: d.move, wrong: d.ok === false }); if (d.ok === false) wrong++ }
+      }
+      const time = Math.round((new Date(list.at(-1).at) - new Date(at)) / 1000)
+      const name = kind === 'mate' ? `Puzzle ${data.puzzle}, mate in ${data.mate}` : kind === 'play' ? `Against the engine (${data.level})` : data.title || `The ten moves as ${data.side}`
+      const more = [result || 'not finished', wrong && `${wrong} wrong ${wrong === 1 ? 'try' : 'tries'}`, hints && `${hints} ${hints === 1 ? 'hint' : 'hints'}`, `${Math.floor(time / 60)}:${String(time % 60).padStart(2, '0')}`].filter(Boolean).join(' · ')
+      return { kind, when: at, name, more, moves, side: data.side, base: data.base || [], puzzle: data.puzzle, mirror: data.mirror, sfen: data.sfen }
+    })
+  },
+  async open(item) {
+    this.chosen = item
+    S.me = item.kind === 'mate' ? item.sfen.split(' ')[1] : item.side === 'gote' ? 'w' : 'b'
+    await this.go(0)
+    $('status').scrollIntoView({ block: 'nearest' })
+  },
+  /** Shows the position after the first `at` entries; a wrong try is shown in the list, not played. */
+  go(at) {
+    const item = this.chosen
+    this.at = Math.max(0, Math.min(at, item.moves.length))
+    const moves = item.moves.slice(0, this.at).filter((m) => !m.wrong).map((m) => m.move)
+    S.over = true
+    if (item.kind === 'learn') {
+      turn++
+      const pos = parse(START)
+      for (const m of moves) { pos.board[m.slice(2, 4)] = pos.board[m.slice(0, 2)]; delete pos.board[m.slice(0, 2)] }
+      Object.assign(S, { pos, last: moves.at(-1) || '', check: false, legal: [], busy: false })
+      return draw()
+    }
+    return run(async (fresh) => {
+      const p = item.kind === 'mate' ? await ask('api/replay', { sfen: item.sfen, mirror: item.mirror, moves }) : await ask('api/position', { moves: [...item.base, ...moves] })
+      if (fresh()) show(p, moves.at(-1) || item.base.at(-1) || '')
+    })
+  },
+  status() {
+    if (this.problem) return this.problem
+    if (this.loading) return 'Loading…'
+    if (!this.chosen) return this.items_.length ? `${this.items_.length} saved. Choose one to see it again.` : 'Nothing here yet. What you play and train from now on is saved.'
+    return `${this.chosen.name}: ${this.chosen.more}`
+  },
+  list() {
+    const item = this.chosen
+    let ply = item?.base.length || 0
+    return item ? item.moves.map((m, i) => {
+      const them = item.kind !== 'learn' && (item.kind === 'mate' ? ply % 2 === 1 : (ply % 2 === 0) !== (S.me === 'b'))
+      if (!m.wrong) ply++
+      return { move: m.move, why: m.wrong ? 'wrong try' : '', done: i < this.at, next: i === this.at - 1, wrong: m.wrong, them: !m.wrong && them }
+    }) : []
+  },
+  listTitle: 'Moves',
+  rows() {
+    return this.items_.filter((i) => !this.filter || i.kind === this.filter).slice(0, 200).map((i) => ({ name: i.name, when: i.when, more: i.more, current: i === this.chosen, open: () => this.open(i) }))
+  },
+}
+const modes = { learn, lines: line, traps: trap, mates: mate, play, friends, history }
 
 // --- moving
 
 async function press(target) { // a square such as 5h, or a hand piece such as P*
-  if (S.busy || S.over) return
+  if (S.busy || S.over || (prefs.mode === 'friends' && S.pos.side !== S.me)) return
   const piece = S.pos.board[target]
   const own = target[1] === '*' || (piece && owner(piece) === S.me)
   if (!S.selected || own) {
@@ -367,13 +605,14 @@ async function press(target) { // a square such as 5h, or a hand piece such as P
   let plus = promoted ? '+' : ''
   if (plain && promoted) {
     const mark = turn
-    plus = await choosePromotion()
+    plus = await choose('promote')
     if (plus === null || mark !== turn) return draw(target)
   }
   await mode().move(move + plus)
 }
-function choosePromotion() {
-  const box = $('promote')
+/** The value of the button pressed in a dialog; null when it was closed without one. */
+function choose(id) {
+  const box = $(id)
   return new Promise((done) => {
     let answer = null
     for (const b of box.querySelectorAll('button')) b.onclick = () => { answer = b.value; box.close() }
@@ -392,6 +631,7 @@ async function hint() {
     const from = want.slice(0, 2)
     S.note = S.hint === from ? `Play ${pretty(want)}.` : want[1] === '*' ? `Look at the ${NAMES[want[0]]} in your hand.` : `Look at the ${NAMES[S.pos.board[from].at(-1).toUpperCase()]} on ${from}.`
     S.hint = from
+    record.add('hint', { move: want })
   } catch (error) { if (mark === turn) S.note = `No hint this time (${error.message}).` }
   draw()
 }
@@ -461,8 +701,17 @@ function draw(focus) {
   $('next').hidden = !drill || !S.over
   $('hint').hidden = $('answer').hidden = $('skip').hidden = !drill || S.over
   $('hint').disabled = $('answer').disabled = S.busy
-  $('undo').hidden = drill; $('undo').disabled = !m.canUndo?.()
+  $('undo').hidden = !m.undo; $('undo').disabled = !m.canUndo?.()
+  $('new').hidden = !drill && !m.undo
   $('copy').hidden = name !== 'play'
+  $('resign').hidden = name !== 'friends' || S.over || !friends.game?.moves.length
+  const replay = name === 'history' && history.chosen
+  $('back').hidden = $('forward').hidden = !replay
+  if (replay) { $('back').disabled = history.at === 0; $('forward').disabled = history.at >= history.chosen.moves.length }
+  const token = name === 'friends' && !S.over && friends.game?.token
+  $('invite').hidden = !token
+  if (token) $('link').value = `${location.origin}/g/${token}`
+  $('filter').value = history.filter
   $('side').value = prefs.side; $('level').value = prefs.level; $('hints').checked = prefs.hints
   $('length').value = String(prefs.length); $('hide').checked = prefs.hide; $('auto').checked = prefs.auto
   if (m.items) {
@@ -483,14 +732,27 @@ function draw(focus) {
   $('list-title').hidden = !list.length; setText($('list-title'), m.listTitle)
   $('steps').replaceChildren(...list.map((s, i) => {
     const li = document.createElement('li')
-    li.className = `${s.next ? 'next' : s.done ? 'done' : ''}${s.them ? ' theirs' : ''}`
+    li.className = `${s.next ? 'next' : s.done ? 'done' : ''}${s.them ? ' theirs' : ''}${s.wrong ? ' wrong' : ''}`
     if (s.next) li.ariaCurrent = 'step'
     const mark = document.createElement('span'), move = document.createElement('b'), why = document.createElement('span')
-    mark.textContent = drill ? i + 1 : s.done ? '✓' : i + 1
+    mark.textContent = !drill && m.undo && s.done ? '✓' : i + 1
     move.textContent = s.hidden ? '?' : pretty(s.move); why.textContent = s.hidden ? '' : s.why
     li.append(mark, move, why)
     return li
   }))
+  drawRows(m.rows?.() || [])
+}
+function drawRows(rows) {
+  const box = $('rows'), at = [...box.children].indexOf(document.activeElement)
+  box.replaceChildren(...rows.map((r) => {
+    const b = document.createElement('button'), name = document.createElement('span'), when = document.createElement('small'), more = document.createElement('small')
+    b.type = 'button'; if (r.current) b.ariaCurrent = 'true'
+    name.textContent = r.name; when.textContent = new Date(r.when).toLocaleDateString(); more.textContent = r.more
+    b.append(name, when, more)
+    b.onclick = r.open
+    return b
+  }))
+  box.children[at]?.focus({ preventScroll: true })
 }
 
 // --- controls
@@ -504,6 +766,7 @@ for (const b of document.querySelectorAll('[data-mode]')) {
   b.onclick = () => {
     if (b.dataset.mode === prefs.mode) return
     prefs.mode = b.dataset.mode; save()
+    document.title = 'Ahiru trainer'
     enter()
   }
 }
@@ -513,12 +776,22 @@ $('hint').onclick = hint
 $('answer').onclick = () => mode().answer()
 $('new').onclick = () => (prefs.mode === 'mates' ? mate.begin(true) : mode().begin())
 $('undo').onclick = () => mode().undo()
+$('back').onclick = () => history.go(history.at - 1)
+$('forward').onclick = () => history.go(history.at + 1)
+$('filter').onchange = (e) => { history.filter = e.target.value; draw() }
+$('resign').onclick = () => friends.resign()
+$('friend-new').onclick = async () => { try { await friends.create() } catch (error) { S.note = `The game was not created (${error.message}).`; draw() } }
+$('share').onclick = async (e) => {
+  const button = e.currentTarget
+  try { await navigator.clipboard.writeText($('link').value); button.textContent = 'Copied' } catch { $('link').select(); button.textContent = 'Copy it by hand' }
+  setTimeout(() => { button.textContent = 'Copy link' }, 1500)
+}
 $('lesson').onchange = (e) => { prefs[mode().pick] = e.target.value; save(); mode().begin() }
 $('length').onchange = (e) => { prefs.length = Number(e.target.value); save(); mate.queue = []; mate.begin() }
 $('hide').onchange = (e) => { prefs.hide = e.target.checked; save(); draw() }
 $('auto').onchange = (e) => { prefs.auto = e.target.checked; save() }
 $('side').onchange = (e) => { prefs.side = e.target.value; prefs.moves = []; save(); mode().begin() }
-$('level').onchange = (e) => { prefs.level = e.target.value; save() }
+$('level').onchange = (e) => { prefs.level = e.target.value; save(); record.add('level', { level: prefs.level }) }
 $('hints').onchange = async (e) => {
   prefs.hints = e.target.checked; S.note = ''; save(); draw()
   if (prefs.mode !== 'play' || S.busy || S.over) return
@@ -532,5 +805,9 @@ $('copy').onclick = async (e) => {
   try { await navigator.clipboard.writeText(text); button.textContent = 'Copied' } catch { button.textContent = 'Could not copy' }
   setTimeout(() => { button.textContent = 'Copy position' }, 1500)
 }
+if (guest) {
+  prefs.mode = 'friends'
+  document.body.classList.add('guest')
+} else record.send() // what an earlier visit could not send
 if (!modes[prefs.mode]) prefs.mode = 'learn'
 enter()
