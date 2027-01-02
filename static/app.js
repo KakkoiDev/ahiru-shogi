@@ -76,6 +76,7 @@ async function run(work) {
 
 const QUEUES = 'ahiru-records', QUEUE = `${QUEUES}:${crypto.randomUUID()}` // one for each tab, so that two do not overwrite each other
 let clock = 0 // no two events at the same time, so that their order is known
+let mac // mac.js, on the public page: a copy for your own server
 const record = {
   session: '', kind: '', start: null, sending: false,
   read() { try { return JSON.parse(localStorage.getItem(QUEUE)) || [] } catch { return [] } },
@@ -112,6 +113,7 @@ const record = {
         const sent = new Set(part.map((e) => e.id))
         this.write((this.memory || this.read()).filter((e) => !sent.has(e.id)))
       }
+      mac?.sync()
     } catch { setTimeout(() => this.send(), 15000) } finally { this.sending = false }
   },
 }
@@ -259,24 +261,25 @@ const trap = {
 // --- mates: proven puzzles; every move has to give check
 
 const mate = {
+  key: 'mate', // blind mates are kept apart
   queue: [],
   title() {
     const pool = this.pool()
-    return `Puzzle ${this.puzzle.id} · ${pool.filter((p) => finished(`mate:${p.id}`)).length} of ${pool.length} solved`
+    return `Puzzle ${this.puzzle.id} · ${pool.filter((p) => finished(`${this.key}:${p.id}`)).length} of ${pool.length} solved`
   },
   pool: () => puzzles.filter((p) => !prefs.length || p.mate === prefs.length),
   begin(again = false) {
     if (!again || !this.puzzle) {
       // Unsolved ones first, in any order. Left and right change at random, so you solve it and do not remember it.
       if (!this.queue.length) {
-        const mixed = this.pool().map((p) => [Math.random() + (finished(`mate:${p.id}`) ? 1 : 0), p]).sort((a, b) => b[0] - a[0])
+        const mixed = this.pool().map((p) => [Math.random() + (finished(`${this.key}:${p.id}`) ? 1 : 0), p]).sort((a, b) => b[0] - a[0])
         this.queue = mixed.map(([, p]) => p)
       }
       this.puzzle = this.queue.pop()
       this.mirror = Math.random() < 0.5
     }
     Object.assign(this, { moves: [], helped: false, result: '' })
-    record.begin('mate', { puzzle: this.puzzle.id, sfen: this.puzzle.sfen, mirror: this.mirror, mate: this.puzzle.mate })
+    record.begin(this.key, { puzzle: this.puzzle.id, sfen: this.puzzle.sfen, mirror: this.mirror, mate: this.puzzle.mate })
     Object.assign(S, { me: this.puzzle.sfen.split(' ')[1], over: false })
     return run(async (fresh) => {
       const v = await ask('api/mate', this.ask([]))
@@ -305,9 +308,9 @@ const mate = {
     S.over = true
     this.result = this.helped ? 'helped' : 'solved'
     record.add('end', { result: this.result })
-    if (!this.helped) finish(`mate:${this.puzzle.id}`)
+    if (!this.helped) finish(`${this.key}:${this.puzzle.id}`)
     draw()
-    if (prefs.auto) { await wait(1800); if (fresh()) this.begin() }
+    if (prefs.auto && this.key === 'mate') { await wait(1800); if (fresh()) this.begin() }
   },
   async want() { return (await ask('api/mate/line', this.ask(this.moves))).line[0] },
   answer() {
@@ -548,7 +551,7 @@ const friends = {
 
 // --- history: everything you played and trained, to look at again
 
-const KINDS = { learn: 'Order', line: 'Line', trap: 'Trap', mate: 'Mate', mistake: 'Mistake', play: 'Engine game', friends: 'Friend game' }
+const KINDS = { learn: 'Order', line: 'Line', trap: 'Trap', mate: 'Mate', mistake: 'Mistake', flash: 'Flash', follow: 'Follow the moves', blind: 'Blind mate', play: 'Engine game', friends: 'Friend game' }
 const RESULTS = { done: 'finished', solved: 'solved', helped: 'solved with help', shown: 'answer shown' }
 const history = {
   items_: [], chosen: null, at: 0, filter: '', problem: '', loading: false,
@@ -585,14 +588,14 @@ const history = {
         else if (d?.move) { moves.push({ move: d.move, wrong: d.ok === false }); if (d.ok === false) wrong++ }
       }
       const time = Math.round((new Date(list.at(-1).at) - new Date(at)) / 1000)
-      const name = kind === 'mate' ? `Puzzle ${data.puzzle}, mate in ${data.mate}` : kind === 'play' ? `Against the engine (${data.level})` : kind === 'friends' ? 'Against a friend, public page' : data.title || `The ten moves as ${data.side}`
+      const name = kind === 'flash' ? `${data.pieces} ${data.pieces === 1 ? 'piece' : 'pieces'} in ${data.seconds} s` : kind === 'follow' ? `${data.count} ${data.count === 1 ? 'move' : 'moves'} in the head` : kind === 'blind' ? `Puzzle ${data.puzzle} blind, mate in ${data.mate}` : kind === 'mate' ? `Puzzle ${data.puzzle}, mate in ${data.mate}` : kind === 'play' ? `Against the engine (${data.level})` : kind === 'friends' ? 'Against a friend, public page' : data.title || `The ten moves as ${data.side}`
       const more = [result || 'not finished', wrong && `${wrong} wrong ${wrong === 1 ? 'try' : 'tries'}`, hints && `${hints} ${hints === 1 ? 'hint' : 'hints'}`, `${Math.floor(time / 60)}:${String(time % 60).padStart(2, '0')}`].filter(Boolean).join(' · ')
       return { kind, when: at, name, more, moves, side: data.side, base: data.base || [], puzzle: data.puzzle, mirror: data.mirror, sfen: data.sfen }
     })
   },
   async open(item) {
     this.chosen = item
-    S.me = item.kind === 'mate' ? item.sfen.split(' ')[1] : item.side === 'gote' ? 'w' : 'b'
+    S.me = item.sfen ? item.sfen.split(' ')[1] : item.side === 'gote' ? 'w' : 'b'
     await this.go(0)
     scrollTo({ top: 0 })
   },
@@ -609,8 +612,9 @@ const history = {
       Object.assign(S, { pos, last: moves.at(-1) || '', check: false, legal: [], busy: false })
       return draw()
     }
+    if (item.kind === 'flash') { turn++; Object.assign(S, { pos: parse(item.sfen), last: '', check: false, legal: [], busy: false }); return draw() } // some pieces only: nothing for the engine
     return run(async (fresh) => {
-      const p = item.kind === 'mate' ? await ask('api/replay', { sfen: item.sfen, mirror: item.mirror, moves }) : await ask('api/position', { moves: [...item.base, ...moves] })
+      const p = item.sfen ? await ask('api/replay', { sfen: item.sfen, mirror: item.mirror, moves }) : await ask('api/position', { moves: [...item.base, ...moves] })
       if (fresh()) show(p, moves.at(-1) || item.base.at(-1) || '')
     })
   },
@@ -624,7 +628,7 @@ const history = {
     const item = this.chosen
     let ply = item?.base.length || 0
     return item ? item.moves.map((m, i) => {
-      const them = item.kind !== 'learn' && (item.kind === 'mate' ? ply % 2 === 1 : (ply % 2 === 0) !== (S.me === 'b'))
+      const them = item.kind !== 'learn' && (item.sfen ? ply % 2 === 1 : (ply % 2 === 0) !== (S.me === 'b'))
       if (!m.wrong) ply++
       return { move: m.move, why: m.wrong ? 'wrong try' : '', done: i < this.at, next: i === this.at - 1, wrong: m.wrong, them: !m.wrong && them }
     }) : []
@@ -634,13 +638,18 @@ const history = {
     return this.items_.filter((i) => !this.filter || i.kind === this.filter).slice(0, 200).map((i) => ({ name: i.name, when: i.when, more: i.more, current: i === this.chosen, open: () => this.open(i) }))
   },
 }
+let memory // memory.js: blindfold training
 const modes = { learn, lines: line, traps: trap, mates: mate, play, friends, history }
 if (!local && !guest) { // your own server also keeps games you put in by hand
   const own = (await import('./recorder.js')).make({ $, S, prefs, save, ask, show, run, draw, pretty, choose, finished, finish, wait, START, PAUSE, turnNow: () => turn, newTurn: () => { turn++ } })
   own.record.log = (ev, data) => (ev === 'begin' ? record.begin('mistake', data) : record.add(ev, data))
   Object.assign(modes, own)
 }
-const GROUPS = { learn: ['learn', 'lines', 'traps'], puzzles: ['mates', 'mistakes'], play: ['play', 'friends'], games: ['record', 'history'] }
+if (!guest) {
+  memory = await import('./memory.js')
+  Object.assign(modes, memory.make({ S, prefs, save, ask, show, run, draw, parse, record, puzzles, mate, wait, choose, pretty, turnNow: () => turn, newTurn: () => ++turn }))
+}
+const GROUPS = { learn: ['learn', 'lines', 'traps'], puzzles: ['mates', 'mistakes'], memory: ['flash', 'follow', 'blind'], play: ['play', 'friends'], games: ['record', 'history'] }
 const groupOf = (name) => Object.keys(GROUPS).find((g) => GROUPS[g].includes(name))
 /** Whose pieces can be moved now: yours, or in the recorder those of the side to move. */
 const mover = () => (mode().both ? S.pos.side : S.me)
@@ -648,6 +657,7 @@ const mover = () => (mode().both ? S.pos.side : S.me)
 // --- moving
 
 async function press(target) { // a square such as 5h, or a hand piece such as P*
+  if (mode().press) return mode().press(target)
   if (S.busy || S.over || (prefs.mode === 'friends' && S.pos.side !== S.me)) return
   const piece = S.pos.board[target]
   const own = target[1] === '*' || (piece && owner(piece) === mover())
@@ -709,17 +719,18 @@ function drawBoard(focus) {
   const files = [9, 8, 7, 6, 5, 4, 3, 2, 1], ranks = [...'abcdefghi']
   if (S.me === 'w') { files.reverse(); ranks.reverse() }
   const step = prefs.hints && !S.busy && !S.selected ? mode().next?.() : undefined
-  const targets = new Set(S.selected ? S.legal.filter((m) => m.startsWith(S.selected)).map((m) => m.slice(2, 4)) : [])
+  const targets = new Set(S.selected && !S.blind ? S.legal.filter((m) => m.startsWith(S.selected)).map((m) => m.slice(2, 4)) : [])
   const label = (t) => { const s = document.createElement('span'); s.className = 'label'; s.textContent = t; s.ariaHidden = 'true'; return s }
   const nodes = [...files.map(label), label('')]
   for (const rank of ranks) {
     for (const file of files) {
-      const at = file + rank, piece = S.pos.board[at], b = document.createElement('button')
+      const at = file + rank, piece = S.blind ? undefined : S.pos.board[at], b = document.createElement('button')
       b.type = 'button'; b.className = 'sq'; b.dataset.at = at
-      b.ariaLabel = piece ? `${at}, ${owner(piece) === S.me ? 'your' : "opponent's"} ${piece[0] === '+' ? 'promoted ' : ''}${NAMES[piece.at(-1).toUpperCase()]}` : `${at}, empty`
+      b.ariaLabel = piece ? `${at}, ${owner(piece) === S.me ? 'your' : "opponent's"} ${piece[0] === '+' ? 'promoted ' : ''}${NAMES[piece.at(-1).toUpperCase()]}` : S.blind ? at : `${at}, empty`
       if (piece) b.append(pieceNode(piece))
       const mark = (name, on) => on && b.classList.add(name)
-      mark('last', S.last && (S.last.slice(2, 4) === at || S.last.slice(0, 2) === at))
+      if (mode().wrong?.(at)) { mark('miss', true); b.ariaLabel += ', wrong in your answer' }
+      mark('last', !S.blind && S.last && (S.last.slice(2, 4) === at || S.last.slice(0, 2) === at))
       mark('from', step?.move.slice(0, 2) === at); mark('to', step?.move.slice(2, 4) === at)
       mark('hint', S.hint === at); mark('sel', S.selected === at); mark('can', targets.has(at))
       mark('check', S.check && piece?.toUpperCase() === 'K' && owner(piece) === S.pos.side)
@@ -745,21 +756,61 @@ function slide() {
 function drawHand(id, side) {
   const box = $(id), me = side === S.me, moves = side === mover(), entries = Object.entries(S.pos.hand[side])
   box.hidden = prefs.mode === 'learn'
+  if (S.blind) return drawBlindHand(box, me)
+  const edit = mode().state === 'build' && mode().hold
   const label = document.createElement('span')
   label.className = 'whose'
   label.textContent = `${me ? 'Your' : "Opponent's"} hand${entries.length ? '' : ': empty'}`
   box.classList.toggle('full', entries.length > 0)
+  box.classList.toggle('miss', Boolean(mode().wrongHand?.(side)))
   box.replaceChildren(label, ...entries.map(([p, n]) => {
     const b = document.createElement('button')
-    b.type = 'button'; b.disabled = !moves; b.ariaLabel = `${n} ${NAMES[p]} in hand`
-    if (moves) b.ariaPressed = String(S.selected === p + '*' || S.hint === p + '*')
+    b.type = 'button'; b.disabled = !moves && !edit; b.ariaLabel = edit ? `${n} ${NAMES[p]} in ${me ? 'your' : "opponent's"} hand, press to take one away` : `${n} ${NAMES[p]} in hand`
+    if (moves && !edit) b.ariaPressed = String(S.selected === p + '*' || S.hint === p + '*')
     const piece = pieceNode(side === 'b' ? p : p.toLowerCase())
     piece.classList.remove('them')
     b.append(piece)
     if (n > 1) { const c = document.createElement('small'); c.textContent = n; b.append(c) }
-    b.onclick = () => press(p + '*')
+    b.onclick = () => (edit ? mode().hold(side, p) : press(p + '*'))
     return b
   }))
+  if (!edit) return
+  const add = document.createElement('button')
+  add.type = 'button'; add.className = 'add'; add.textContent = '+'; add.disabled = mode().brush === 'K'
+  add.ariaLabel = `Add a ${NAMES[mode().brush]} to ${me ? 'your' : "the opponent's"} hand`
+  add.onclick = () => { mode().hold(side); $(id).querySelector('.add').focus({ preventScroll: true }) }
+  box.append(add)
+}
+/** On the hidden board: every kind you could drop, without saying what is there. */
+function drawBlindHand(box, me) {
+  const label = document.createElement('span')
+  label.className = 'whose'; label.textContent = prefs.mode !== 'blind' ? '' : me ? 'Drop' : 'The pieces are hidden'
+  box.classList.toggle('full', me && prefs.mode === 'blind'); box.classList.remove('miss')
+  box.replaceChildren(label, ...(me && prefs.mode === 'blind' ? [...'RBGSNLP'] : []).map((p) => {
+    const b = document.createElement('button'), piece = pieceNode(S.me === 'b' ? p : p.toLowerCase())
+    b.type = 'button'; b.ariaLabel = `Drop a ${NAMES[p]}`; b.ariaPressed = String(S.selected === p + '*'); b.disabled = S.busy
+    b.append(piece); b.onclick = () => press(p + '*')
+    return b
+  }))
+}
+/** The pieces to place: theirs above, yours below, and promoted ones. */
+function drawPalette(m) {
+  const box = $('palette'), at = [...box.querySelectorAll('button')].indexOf(document.activeElement), on = Boolean(m.editing?.())
+  box.hidden = !m.editing
+  if (box.hidden) return
+  const button = (content, label, pressed, go) => { const b = document.createElement('button'); b.type = 'button'; b.append(content); b.ariaLabel = label; b.ariaPressed = String(on && pressed); b.disabled = !on; b.onclick = go; return b }
+  const row = (mine) => ['K', 'R', 'B', 'G', 'S', 'N', 'L', 'P'].map((k) => {
+    const up = m.promoted && !'KG'.includes(k), piece = (up ? '+' : '') + k
+    return button(pieceNode((S.me === 'b') === mine ? piece : piece.toLowerCase()), `${mine ? 'Your' : "Opponent's"} ${up ? 'promoted ' : ''}${NAMES[k]}`, m.state === 'build' && m.brush === k && m.mine === mine, () => m.choose(k, mine))
+  })
+  box.replaceChildren(...row(false), button('成', 'Promoted pieces', m.promoted, () => m.flip()), ...row(true))
+  box.querySelectorAll('button')[8].className = 'flip'
+  if (at >= 0) box.querySelectorAll('button')[at]?.focus({ preventScroll: true })
+}
+function drawOwnButtons(m) {
+  const box = $('own-buttons'), had = box.contains(document.activeElement)
+  box.replaceChildren(...(m.buttons?.() || []).map((x) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = x.text; b.className = x.primary ? 'primary' : ''; b.disabled = Boolean(x.off); b.onclick = x.go; return b }))
+  if (had) box.querySelector('button:not(:disabled)')?.focus({ preventScroll: true })
 }
 function setText(node, text) { if (node.textContent !== text) node.textContent = text }
 function draw(focus) {
@@ -773,9 +824,10 @@ function draw(focus) {
   drawBoard(focus)
   drawHand('hand-top', S.me === 'b' ? 'w' : 'b')
   drawHand('hand-bottom', S.me)
+  drawPalette(m); drawOwnButtons(m)
   setText($('title'), m.title())
   setText($('status'), m.status())
-  $('status').classList.toggle('good', drill && S.over && name !== 'mistakes' ? mate.result !== 'shown' || name !== 'mates' : name === 'mistakes' && Boolean(m.found))
+  $('status').classList.toggle('good', drill && S.over && name !== 'mistakes' ? mate.result !== 'shown' || name !== 'mates' : name === 'mistakes' ? Boolean(m.found) : Boolean(m.good?.()))
   $('advice').hidden = !S.note; setText($('advice'), S.note)
   // Before the end of a lesson: hint, answer, skip. After it: the next one, or this one again.
   $('next').hidden = !drill || !S.over || (name === 'mistakes' && !m.puzzle)
@@ -808,6 +860,11 @@ function draw(focus) {
   if (invite) { $('link').value = invite; $('reach').textContent = g.public ? PUBLIC : TAILNET }
   $('filter').value = history.filter
   $('side').value = prefs.side; $('level').value = prefs.level; $('hints').checked = prefs.hints
+  if (memory) {
+    const own = prefs.memory
+    if (m.level) { if (!$('mem-level').options.length) $('mem-level').append(...Array.from({ length: 40 }, (_, i) => new Option(i + 1, i + 1))); $('mem-level').value = m.level }
+    for (const [id, key] of [['mem-seconds', 'seconds'], ['mem-look', 'look'], ['mem-answer', 'answer'], ['mem-voice', 'voice']]) $(id).value = String(own[key])
+  }
   $('length').value = String(prefs.length); $('hide').checked = prefs.hide; $('auto').checked = prefs.auto
   if (m.items) {
     const kinds = { trap: 'Traps to set', gotcha: 'Gotchas to avoid' }
@@ -826,7 +883,7 @@ function draw(focus) {
   } else if (m.source) setText(source, m.source())
   const list = m.list()
   $('list-title').hidden = !list.length; setText($('list-title'), m.listTitle)
-  const compact = ['record', 'history', 'friends', 'mates'].includes(name) && name + list.length !== 'history0'
+  const compact = ['record', 'history', 'friends', 'mates', 'follow', 'blind'].includes(name) && name + list.length !== 'history0'
   $('steps').classList.toggle('compact', compact)
   $('steps').replaceChildren(...list.map((s, i) => {
     const li = document.createElement('li')
@@ -876,7 +933,8 @@ function openMode(name) {
 for (const b of document.querySelectorAll('[data-mode]')) b.onclick = () => openMode(b.dataset.mode)
 // A section opens where you left it.
 for (const b of document.querySelectorAll('[data-group]')) b.onclick = () => { const g = b.dataset.group, last = prefs.last[g]; if (g !== groupOf(prefs.mode)) openMode(modes[last] ? last : GROUPS[g].find((name) => modes[name])) }
-const enter = () => (prefs.mode === 'play' ? play.begin(prefs.moves) : mode().begin()) // back to the game in progress
+const enter = () => { memory?.quiet(); S.blind = false; return start() }
+const start = () => (prefs.mode === 'play' ? play.begin(prefs.moves) : mode().begin()) // back to the game in progress
 $('next').onclick = $('skip').onclick = nextLesson
 $('hint').onclick = hint
 $('answer').onclick = () => mode().answer()
@@ -915,7 +973,10 @@ if (navigator.share && matchMedia('(pointer: coarse)').matches) {
   $('send').onclick = () => navigator.share({ title: 'A game of shogi', url: $('link').value }).catch(() => {}) // closed without sending
 }
 $('lesson').onchange = (e) => { prefs[mode().pick] = e.target.value; save(); mode().begin() }
-$('length').onchange = (e) => { prefs.length = Number(e.target.value); save(); mate.queue = []; mate.begin() }
+$('length').onchange = (e) => { prefs.length = Number(e.target.value); save(); mate.queue = []; if (modes.blind) modes.blind.queue = []; mode().begin() }
+// A new time or level starts over; how the moves are told, and how you answer, counts from the next time.
+for (const [id, key, restart] of [['mem-seconds', 'seconds', true], ['mem-look', 'look', true], ['mem-answer', 'answer', false], ['mem-voice', 'voice', false]]) $(id).onchange = (e) => { prefs.memory[key] = isNaN(e.target.value) ? e.target.value : Number(e.target.value); save(); if (restart) mode().begin(); else draw() }
+$('mem-level').onchange = (e) => { mode().setLevel(Number(e.target.value)); mode().begin() }
 $('hide').onchange = (e) => { prefs.hide = e.target.checked; save(); draw() }
 $('auto').onchange = (e) => { prefs.auto = e.target.checked; save() }
 $('side').onchange = (e) => { prefs.side = e.target.value; prefs.moves = []; save(); mode().begin() }
@@ -947,6 +1008,8 @@ if (local) {
     setTimeout(() => URL.revokeObjectURL(url), 10000)
   }
   $('where-kept').textContent = 'Everything runs in your browser, and your history stays in it. Clearing this site\'s data deletes it.'
+  mac = await import('./mac.js')
+  mac.start({ $, choose, local })
   const invited = async () => {
     const id = (pub = await import('./public.js')).fromLink(location.hash)
     if (!id) return false
@@ -954,9 +1017,14 @@ if (local) {
     Object.assign(prefs, { mode: 'friends', friend: id }); save()
     return true
   }
-  addEventListener('hashchange', async () => { if (await invited()) enter() })
+  addEventListener('hashchange', async () => { mac.fromLink(); if (await invited()) enter() })
   await invited()
   if (!isolated) $('broken').hidden = false
+}
+if (!local && !guest && SITE) { // the public page can save here too; this link tells it where
+  const a = document.createElement('a')
+  a.href = `${SITE}#mac=${location.origin}`; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Save what I play on the public page here too'
+  $('where-kept').replaceChildren(a)
 }
 // --- as an installed app
 

@@ -6,7 +6,7 @@ rmSync('_site', { recursive: true, force: true })
 cpSync('static', '_site', { recursive: true })
 cpSync('pages', '_site', { recursive: true })
 cpSync('LICENSE', '_site/LICENSE')
-const csp = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; img-src 'self'; connect-src 'self' wss:; manifest-src 'self'; base-uri 'none'; form-action 'none'"
+const csp = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; img-src 'self'; connect-src 'self' wss: https://*.ts.net:*; manifest-src 'self'; base-uri 'none'; form-action 'none'"
 let page = readFileSync('_site/index.html', 'utf8')
 const swap = (from, to) => { if (!page.includes(from)) throw new Error(`index.html has no ${from}`); page = page.replaceAll(from, to) }
 swap('<html lang="en"', '<html lang="en" data-engine="browser"')

@@ -100,3 +100,18 @@ main{grid-template-columns:minmax(0,1fr);grid-template-rows:none;gap:0}.task,.ta
 .install{margin-top:18px}.install p{margin:0;font-size:14px;color:var(--soft)}
 .offline{max-width:440px;margin:auto;padding:18vh 20px 40px;text-align:center}.offline h1{position:static;width:auto;height:auto;clip-path:none;font-size:24px;margin:16px 0 8px}
 .button{display:inline-block;background:var(--accent);color:var(--on-accent);border-radius:8px;padding:10px 22px;text-decoration:none;font-weight:600}
+
+/* Memory: the pieces to place, two rows that stay where they are while the position comes and goes. */
+.palette{display:grid;grid-template-columns:repeat(8,1fr) 44px;gap:4px;padding-top:4px}
+.palette button{min-width:0;min-height:42px;padding:2px;display:grid;place-items:center;border-radius:6px}.palette .piece{width:30px;height:34px;font-size:18px}
+.palette .flip{grid-column:9;grid-row:1/3;font:600 20px/1 "Hiragino Mincho ProN","Yu Mincho","Noto Serif CJK JP",serif;color:var(--promoted)}
+@media (prefers-color-scheme:dark){.palette .flip{color:#ff9a8f}}
+.palette button[aria-pressed=true]{background:var(--accent);border-color:var(--accent)}.palette .flip[aria-pressed=true]{color:var(--on-accent)}
+.palette button:disabled{opacity:.35}
+.hand .add{font-size:22px;border-style:dashed;color:var(--accent)}
+.sq.miss{background:#c62f2266;box-shadow:inset 0 0 0 3px #a3231b;z-index:1}.hand.miss{box-shadow:inset 0 0 0 3px #c62f22;border-radius:8px;padding-left:8px}
+#own-buttons{margin-bottom:8px}
+@media (min-width:861px){[data-screen=flash] main,[data-screen=follow] main{grid-template-columns:minmax(0,calc(min(600px,max(330px,(100dvh - 300px)*.91)))) minmax(0,1fr)}}
+@media (max-width:860px){[data-screen=flash] .table,[data-screen=follow] .table{max-width:min(600px,max(300px,(100dvh - 375px)*.91))}#own-buttons .primary{flex:1 1 100%}}
+@media (max-width:480px){.palette{grid-template-columns:repeat(8,1fr) 38px;gap:3px}.seg button{font-size:15px}}
+.mac p{font-size:14px;color:var(--soft);margin:4px 0 8px}.mac #mac-state:empty{display:none}

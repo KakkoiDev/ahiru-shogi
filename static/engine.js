@@ -170,6 +170,8 @@ async function events(mode, f) {
   } finally { d.close() }
 }
 
+const bareEvent = ({ kept, ...e }) => e // without the note of which server has it
+
 // --- the calls
 
 const calls = {
@@ -213,6 +215,9 @@ const calls = {
   'api/replay': (q) => at(q.mirror ? flip(q.sfen) : q.sfen, q.moves, (p) => p),
   'api/games': () => [],
   'api/record': async (q) => { await events('readwrite', (s) => { for (const e of q.events) s.put(e) }); return { saved: true } },
-  'api/records': async () => (await events('readonly', (s) => s.getAll())).sort((a, b) => (a.at < b.at ? -1 : 1)),
+  'api/records': async () => (await events('readonly', (s) => s.getAll())).sort((a, b) => (a.at < b.at ? -1 : 1)).map(bareEvent),
 }
+/** For mac.js: what the server `to` does not have yet, and noting that it has it. */
+export const unsent = async (to) => (await events('readonly', (s) => s.getAll())).filter((e) => e.kept !== to).sort((a, b) => (a.at < b.at ? -1 : 1)).map(bareEvent)
+export const sent = (list, to) => events('readwrite', (s) => { for (const e of list) s.put({ ...e, kept: to }) })
 export const ask = async (path, body) => structuredClone(await calls[path](body))

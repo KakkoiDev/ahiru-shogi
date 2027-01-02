@@ -17,6 +17,7 @@
   <nav class="seg" aria-label="Sections">
     <button type="button" data-group="learn">Learn</button>
     <button type="button" data-group="puzzles">Puzzles</button>
+    <button type="button" data-group="memory">Memory</button>
     <button type="button" data-group="play">Play</button>
     <button type="button" data-group="games">Games</button>
   </nav>
@@ -26,6 +27,9 @@
     <button type="button" data-mode="traps">Traps</button>
     <button type="button" data-mode="mates">Checkmates</button>
     <button type="button" data-mode="mistakes" data-server>My mistakes</button>
+    <button type="button" data-mode="flash">Flash</button>
+    <button type="button" data-mode="follow">Follow</button>
+    <button type="button" data-mode="blind">Blind mate</button>
     <button type="button" data-mode="play">Engine</button>
     <button type="button" data-mode="friends">A friend</button>
     <button type="button" data-mode="record" data-server>Record a game</button>
@@ -43,6 +47,7 @@
     <div class="hand" id="hand-top"></div>
     <div id="board" class="board" role="group" aria-label="Shogi board"></div>
     <div class="hand" id="hand-bottom"></div>
+    <div id="palette" class="palette" role="group" aria-label="Pieces to place" hidden></div>
   </section>
   <section class="side">
     <div id="advice" class="advice" hidden></div>
@@ -52,6 +57,7 @@
       <button type="button" id="forward" aria-label="One move forward">▶&#xFE0E;</button>
       <button type="button" id="last" aria-label="To the end">⏭&#xFE0E;</button>
     </div>
+    <div class="buttons" id="own-buttons"></div>
     <div class="buttons">
       <button type="button" id="next" class="primary">Next</button>
       <button type="button" id="hint">Hint</button>
@@ -75,9 +81,14 @@
     </div>
     <div class="controls">
       <label data-for="lines traps">Lesson <select id="lesson"></select></label>
-      <label data-for="mates">Length <select id="length"><option value="0">Any</option><option value="1">1 move</option><option value="2">2 moves</option><option value="3">3 moves</option></select></label>
+      <label data-for="mates blind">Length <select id="length"><option value="0">Any</option><option value="1">1 move</option><option value="2">2 moves</option><option value="3">3 moves</option></select></label>
       <label data-for="mates" class="check"><input type="checkbox" id="hide"> Hide the length</label>
       <label data-for="mates" class="check"><input type="checkbox" id="auto"> Next one by itself</label>
+      <label data-for="flash">See it for <select id="mem-seconds"><option value="1">1 second</option><option value="3">3 seconds</option><option value="5">5 seconds</option></select></label>
+      <label data-for="flash follow">Level <select id="mem-level"></select></label>
+      <label data-for="blind">See it for <select id="mem-look"><option value="5">5 seconds</option><option value="10">10 seconds</option><option value="30">30 seconds</option><option value="0">As long as I want</option></select></label>
+      <label data-for="follow">Then <select id="mem-answer"><option value="board">Build the whole board</option><option value="quiz">Name 3 squares</option></select></label>
+      <label data-for="follow blind">Moves <select id="mem-voice"><option value="ja">Japanese voice</option><option value="en">English voice</option><option value="off">Written only</option></select></label>
       <label data-for="record" data-server>Opponent <input id="rec-opponent" maxlength="80" autocomplete="off"></label>
       <label data-for="record" data-server>You played <select id="rec-side"><option value="sente">Sente (first)</option><option value="gote">Gote (second)</option></select></label>
       <label data-for="record" data-server>Result <select id="rec-result"><option value="">Not set</option><option value="won">I won</option><option value="lost">I lost</option><option value="draw">Draw</option></select></label>
@@ -86,7 +97,7 @@
       <label data-for="friends">New game as <select id="friend-side"><option value="random">Either side</option><option value="sente">Sente (first)</option><option value="gote">Gote (second)</option></select></label>
       <label data-for="friends" data-server>Who can join <select id="friend-where"><option value="public">Anyone with the link</option><option value="tailnet">My Tailscale network</option></select></label>
       <button type="button" data-for="friends" id="friend-new" class="primary">Create a game</button>
-      <label data-for="history">Show <select id="filter"><option value="">Everything</option><option value="friends">Games with friends</option><option value="play">Games with the engine</option><option value="mate">Mates</option><option value="mistake">Mistakes</option><option value="trap">Traps</option><option value="line">Lines</option><option value="learn">Order</option></select></label>
+      <label data-for="history">Show <select id="filter"><option value="">Everything</option><option value="friends">Games with friends</option><option value="play">Games with the engine</option><option value="mate">Mates</option><option value="mistake">Mistakes</option><option value="flash">Flash</option><option value="follow">Follow the moves</option><option value="blind">Blind mates</option><option value="trap">Traps</option><option value="line">Lines</option><option value="learn">Order</option></select></label>
       <a data-for="history" id="export" href="/api/export" download="ahiru-history.json">Download everything</a>
       <label data-for="learn play">You play <select id="side"><option value="sente">Sente (first)</option><option value="gote">Gote (second)</option></select></label>
       <label data-for="play">Opponent <select id="level"><option value="gentle">Gentle</option><option value="easy">Easy</option><option value="club">Club</option><option value="strong">Strong</option></select></label>
@@ -97,6 +108,13 @@
     <div id="rows" class="rows"></div>
     <p id="source" class="source" hidden></p>
     <p id="where-kept" class="source"></p>
+    <details id="mac-box" class="mac" hidden>
+      <summary>Save to my own server</summary>
+      <p>If you run the Ahiru app on your own Mac, everything you play here can be saved there too, whenever Tailscale reaches it.</p>
+      <div id="mac-form" class="buttons"><input id="mac-address" aria-label="Address of your server" placeholder="my-mac.example.ts.net:8447" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" id="mac-connect" class="primary">Connect</button></div>
+      <p id="mac-state" role="status"></p>
+      <button type="button" id="mac-stop" hidden>Stop saving there</button>
+    </details>
     <div id="install" class="install" hidden>
       <button type="button" id="install-now">Install the app</button>
       <p id="install-how" hidden>To install it: press Share in Safari, then <b>Add to Home Screen</b>.</p>
@@ -118,6 +136,11 @@
 <dialog id="sure" aria-labelledby="sure-title">
   <h2 id="sure-title">Resign this game?</h2>
   <div class="buttons"><button type="button" value="yes" class="primary">Resign</button><button type="button" value="">Keep playing</button></div>
+</dialog>
+<dialog id="mac-sure" aria-labelledby="mac-title">
+  <h2 id="mac-title">Save your games there too?</h2>
+  <p>Everything in this browser's history, and all you play from now on, will be sent to <b id="mac-host"></b>. Accept only if it is your own computer.</p>
+  <div class="buttons"><button type="button" value="yes" class="primary">Save there</button><button type="button" value="">Not now</button></div>
 </dialog>
 <dialog id="remove" aria-labelledby="remove-title" data-server>
   <h2 id="remove-title">Delete this game?</h2>

@@ -58,12 +58,15 @@ var pageFiles = []string{"/app.js", "/style.css", "/icon.svg", "/steps.json", "/
 
 var sfenShape = regexp.MustCompile(`^(\+?[PLNSGBRKplnsgbrk]|[1-9]|/){9,100} [bw] (-|[0-9PLNSGBRplnsgbr]+) 1$`)
 
+const publicSite = "https://kakkoidev.github.io"
+
 type app struct {
 	engine   *engine
 	games    *games
 	records  *records
 	recorder *recorder
 	login    string // the owner's Tailscale account; empty: no check (tests)
+	site     string // the public page's origin: it may add to the history, and nothing else
 }
 
 func (a *app) owner(r *http.Request) bool {
@@ -87,7 +90,7 @@ func newApp(path, data, login string) (*app, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &app{engine: e, games: games, records: records, recorder: recorder, login: login}, nil
+	return &app{engine: e, games: games, records: records, recorder: recorder, login: login, site: publicSite}, nil
 }
 
 func (a *app) close() {
@@ -243,6 +246,22 @@ func (a *app) handler() http.Handler {
 			return
 		}
 		h := w.Header()
+		cross := http.NewCrossOriginProtection()
+		// The owner's browser may add what was played on the public page. The answer says nothing about the history.
+		if r.URL.Path == "/api/record" {
+			h.Add("Vary", "Origin")
+			if r.Header.Get("Origin") == a.site {
+				h.Set("Access-Control-Allow-Origin", a.site)
+				if r.Method == http.MethodOptions {
+					h.Set("Access-Control-Allow-Methods", "POST")
+					h.Set("Access-Control-Allow-Headers", "Content-Type")
+					h.Set("Access-Control-Allow-Private-Network", "true")
+					w.WriteHeader(http.StatusNoContent)
+					return
+				}
+				_ = cross.AddTrustedOrigin(a.site)
+			}
+		}
 		h.Set("Cache-Control", "no-cache")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer") // the invite link is a key
@@ -251,7 +270,7 @@ func (a *app) handler() http.Handler {
 			connect += " wss:" // a public game finds the other player through public relays
 		}
 		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src "+connect+"; frame-ancestors 'none'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'")
-		http.NewCrossOriginProtection().Handler(mux).ServeHTTP(w, r)
+		cross.Handler(mux).ServeHTTP(w, r)
 	})
 }
 
@@ -264,6 +283,7 @@ func main() {
 	mineOut := flag.String("mine", "", "make puzzles from new engine games, add them to this file, and stop")
 	games := flag.Int("games", 400, "with -mine: how many games")
 	limit := flag.Duration("for", 50*time.Second, "with -mine: start no new game after this long")
+	site := flag.String("site", publicSite, "the public page that may add to the history")
 	both := flag.Bool("both", false, "with -mine: both bots play the Duck, not one")
 	flag.Parse()
 	if *mineOut != "" {
@@ -282,6 +302,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	a.site = *site
 	s := &http.Server{Addr: *addr, Handler: a.handler(), ReadHeaderTimeout: 5 * time.Second}
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT)

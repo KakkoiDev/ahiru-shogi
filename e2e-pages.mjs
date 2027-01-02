@@ -18,20 +18,23 @@ const site = createServer((q, r) => {
   try {
     if (!path.startsWith('/ahiru-shogi/')) throw new Error('outside the site')
     const file = path === '/ahiru-shogi/' ? '/index.html' : path.slice(12), body = bump && file === '/sw.js' ? readFileSync('_site/sw.js', 'utf8').replace(/VERSION = '\w+'/, "VERSION = 'next'") : readFileSync(`_site${file}`)
-    r.writeHead(200, { 'Content-Type': types[extname(file)] || 'text/plain' }); r.end(body)
+    // The published page may reach only servers on a Tailscale network; here the test's own app stands in for one.
+    r.writeHead(200, { 'Content-Type': types[extname(file)] || 'text/plain' }); r.end(file === '/index.html' ? String(body).replace('https://*.ts.net:*', 'https://*.ts.net:* http://127.0.0.1:18792') : body)
   } catch { r.writeHead(404); r.end() }
 }).listen(18790, '127.0.0.1')
 const SITE = process.env.SITE || 'http://127.0.0.1:18790/ahiru-shogi/' // SITE=https://… tests the published page
 const APP = 'http://127.0.0.1:18791/'
-const app = spawn(process.env.AHIRU || 'bin/ahiru', ['-local', '-addr', '127.0.0.1:18791', '-data', mkdtempSync(`${tmpdir()}/ahiru-e2e-`)], { stdio: 'inherit' })
+const MAC = 'http://127.0.0.1:18792/' // takes what the public page saves; on its own, so that no other test sees that
+const [app, mac] = [18791, 18792].map((port) => spawn(process.env.AHIRU || 'bin/ahiru', ['-local', '-addr', `127.0.0.1:${port}`, '-site', 'http://127.0.0.1:18790', '-data', mkdtempSync(`${tmpdir()}/ahiru-e2e-`)], { stdio: 'inherit' }))
 // Two test browsers on one Mac cannot look up each other's hidden local addresses, so show them.
-for (let i = 0; i < 50 && !await fetch(APP).catch(() => null); i++) await new Promise((done) => setTimeout(done, 100))
+for (let i = 0; i < 50 && !(await fetch(APP).catch(() => null) && await fetch(MAC).catch(() => null)); i++) await new Promise((done) => setTimeout(done, 100))
+process.on('exit', () => { app.kill(); mac.kill() })
 const browser = await chromium.launch({ args: ['--disable-features=WebRtcHideLocalIpsWithMdns'] }), errors = []
 const context = (o) => browser.newContext({ viewport: { width: 1200, height: 900 }, ...o })
 async function open(c, url = SITE) {
   const page = await c.newPage()
   // Not errors of ours: a public relay that is down, and a direct link that ends because the other side left.
-  page.on('console', (m) => m.type() === 'error' && !/WebSocket connection|relay|^RTCErrorEvent$/i.test(m.text()) && errors.push(m.text()))
+  page.on('console', (m) => m.type() === 'error' && !/WebSocket connection|relay|^RTCErrorEvent$/i.test(m.text()) && !m.location().url.endsWith(':18792/api/record') /* the test takes the Mac away */ && errors.push(m.text()))
   page.on('pageerror', (e) => errors.push(String(e)))
   await page.goto(url); await page.locator('.sq').first().waitFor()
   return page
@@ -39,7 +42,7 @@ async function open(c, url = SITE) {
 const status = (page, want) => page.waitForFunction((w) => new RegExp(w).test(document.getElementById('status').textContent), want.source, { timeout: 60000 })
 /** Opens a screen: its section first, then the screen, when the section has more than one. */
 const tab = async (page, name) => {
-  const group = { learn: 'learn', lines: 'learn', traps: 'learn', mates: 'puzzles', mistakes: 'puzzles', play: 'play', friends: 'play', record: 'games', history: 'games' }[name]
+  const group = { learn: 'learn', lines: 'learn', traps: 'learn', mates: 'puzzles', mistakes: 'puzzles', flash: 'memory', follow: 'memory', blind: 'memory', play: 'play', friends: 'play', record: 'games', history: 'games' }[name]
   await page.click(`[data-group=${group}]`)
   const b = page.locator(`[data-mode=${name}]`); if (await b.isVisible()) await b.click()
 }
@@ -85,6 +88,16 @@ async function trains() {
   assert.ok(JSON.parse(readFileSync(await file.path())).events.length >= 8)
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth); assert.ok(wide <= 0, `${wide}px too wide`)
   await c.close()
+}
+/** The Memory section runs on the browser's own engine and data. */
+async function memory() {
+  const c = await context({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true }), page = await open(c), own = (t) => page.click(`#own-buttons button:text-is("${t}")`)
+  await tab(page, 'flash'); await own('Show the position'); await status(page, /^Put back/); await page.click('#palette button'); await page.click('[data-at="5e"]'); await own('Check'); await status(page, /^(All right|\d of 1 piece right)/)
+  await tab(page, 'follow'); await page.selectOption('#mem-voice', 'off'); await status(page, /Learn this position/); await own('Hide it and listen'); await status(page, /^Build the position/)
+  await tab(page, 'blind'); await status(page, /Learn the position/); await page.waitForFunction(() => document.querySelectorAll('.sq .piece').length); await own('Hide the pieces'); await own('Answer'); await status(page, /That was the mate/)
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth); assert.ok(wide <= 0, `${wide}px too wide`)
+  await c.close()
+  console.log('the Memory section works')
 }
 /** One game by link. Both on the public page, or made in the app on the Mac and opened on the public page. */
 async function friends(name, from, ca, cb, net) {
@@ -132,6 +145,26 @@ async function offline() {
   await c.close()
   console.log('the app works offline and updates')
 }
+/** What is played on the public page is saved on your server: asked first, sent later when it was away, never twice. */
+async function saves() {
+  const c = await context(), page = await open(c), there = async () => (await (await fetch(`${MAC}api/records`, { method: 'POST', body: '{}' })).json()).filter((e) => mine.has(e.session))
+  const mine = new Set(), sessions = async () => { for (const s of await page.evaluate(async () => (await (await import('/ahiru-shogi/engine.js')).ask('api/records', {})).map((e) => e.session))) mine.add(s) }
+  await play(page, '2g2f')
+  await page.evaluate(() => { location.hash = '#mac=https://evil.example' }); await page.waitForTimeout(200); assert.equal(await page.locator('#mac-sure').isVisible(), false)
+  await page.evaluate(() => { location.hash = '#mac=http://127.0.0.1:18792' }); await page.locator('#mac-sure').waitFor(); assert.equal(await page.locator('#mac-host').textContent(), '127.0.0.1:18792')
+  await sessions(); assert.equal((await there()).length, 0, 'nothing is sent before the answer')
+  await page.click('#mac-sure button[value=yes]'); await page.getByText('Everything here is saved there too').waitFor(); await shot(page, 'pages-mac')
+  assert.equal(await page.evaluate(() => location.hash), ''); assert.equal((await there()).length, 2, 'what was played before goes too')
+  await c.route('http://127.0.0.1:18792/**', (r) => r.abort()) // the Mac is away
+  await play(page, '4i5h').catch(() => {}); await play(page, '7g7f'); await page.getByText('waits here and is sent later').waitFor()
+  await sessions(); const before = (await there()).length
+  await c.unroute('http://127.0.0.1:18792/**'); await page.reload(); await page.waitForFunction(() => /saved there too/.test(document.getElementById('mac-state').textContent))
+  await sessions(); const local = await page.evaluate(async () => (await (await import('/ahiru-shogi/engine.js')).ask('api/records', {}))), kept = await there()
+  assert.ok(kept.length > before); assert.deepEqual(kept.map((e) => e.id).sort(), local.map((e) => e.id).sort()); assert.ok(local.every((e) => !('kept' in e)))
+  await page.evaluate(() => { document.getElementById('mac-box').open = true }); await page.click('#mac-stop'); await play(page, '2f2e').catch(() => {}); await page.waitForTimeout(300); assert.equal((await there()).length, kept.length)
+  await c.close()
+  console.log('what is played here is saved on the Mac')
+}
 /** What a stranger with the link may not do: move for the other side, rewrite the game, or send nonsense. */
 async function cheats() {
   const c = await context(), a = await open(c, `${SITE}?net=tabs`)
@@ -157,9 +190,10 @@ async function cheats() {
 }
 try {
   const both = await context()
-  const jobs = [agrees(), offline(), trains(), friends('public', SITE, both, both, '?net=tabs'), cheats()]
+  const jobs = [agrees(), offline(), trains(), memory(), friends('public', SITE, both, both, '?net=tabs'), cheats()]
+  if (!process.env.SITE) jobs.push(saves())
   if (relays) jobs.push(friends('from-the-app', APP, await context(), await context(), ''))
   await Promise.all(jobs)
   assert.deepEqual(errors, [])
   console.log('public site test passed')
-} finally { await browser.close(); site.close(); app.kill() }
+} finally { await browser.close(); site.close(); app.kill(); mac.kill() }

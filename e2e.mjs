@@ -9,6 +9,7 @@ const require = createRequire((process.env.PLAYWRIGHT || `${homedir()}/Code/mini
 const { chromium } = require('playwright')
 const shots = process.argv[2], ports = [18769, 18770, 18771, 18772, 18773, 18774] // a few copies, so that the tests do not wait for one engine
 const apps = ports.map((port) => spawn(new URL(process.env.AHIRU || 'bin/ahiru', import.meta.url).pathname, ['-local', '-addr', `127.0.0.1:${port}`, '-data', mkdtempSync(`${tmpdir()}/ahiru-e2e-`)], { stdio: 'inherit' }))
+process.on('exit', () => { for (const app of apps) app.kill() }) // also when a check fails
 let opened = 0
 const browser = await chromium.launch()
 const shot = (page, name) => shots && page.screenshot({ path: `${shots}/${name}.png`, fullPage: true })
@@ -26,7 +27,7 @@ async function open(options, link) {
 }
 /** Opens a screen: its section first, then the screen, when the section has more than one. */
 const tab = async (page, name) => {
-  const group = { learn: 'learn', lines: 'learn', traps: 'learn', mates: 'puzzles', mistakes: 'puzzles', play: 'play', friends: 'play', record: 'games', history: 'games' }[name]
+  const group = { learn: 'learn', lines: 'learn', traps: 'learn', mates: 'puzzles', mistakes: 'puzzles', flash: 'memory', follow: 'memory', blind: 'memory', play: 'play', friends: 'play', record: 'games', history: 'games' }[name]
   await page.click(`[data-group=${group}]`)
   const b = page.locator(`[data-mode=${name}]`); if (await b.isVisible()) await b.click()
 }
@@ -326,6 +327,129 @@ async function installs() {
   await c.setOffline(false); await page.click('.button'); await page.locator('.sq').first().waitFor()
   await c.close()
 }
+/** What is on the board and in the hands now, as the page tells it to a screen reader. */
+const look = (wait) => {
+  if (wait && !document.querySelector('.sq .piece')) return false
+  const of = (b) => b.ariaLabel.replace(/, wrong.*/, ''), held = (id) => [...document.querySelectorAll(`#${id} button:not(.add)`)].map((b) => of(b).replace(/ hand.*| in hand/, '').split(' ').slice(0, 2))
+  return { board: [...document.querySelectorAll('.sq')].map(of).filter((t) => / (your|opponent's) /.test(t)).map((t) => t.split(', ')), mine: held('hand-bottom'), theirs: held('hand-top') }
+}
+const seen = (page) => page.evaluate(look)
+const brush = (page, label) => page.click(`#palette button[aria-label="${label}"]`)
+/** Puts pieces on the empty board as a person would: choose a kind, press its squares. */
+async function put(page, want) {
+  const flip = async (on) => { const b = page.locator('.flip'); if ((await b.getAttribute('aria-pressed') === 'true') !== on) await b.click() }
+  for (const [at, what] of want.board.toSorted((a, b) => (a[1] < b[1] ? -1 : 1))) { await flip(/promoted/.test(what)); await brush(page, what[0].toUpperCase() + what.slice(1)); await page.click(`[data-at="${at}"]`) }
+  await flip(false)
+  for (const [side, id] of [['mine', 'hand-bottom'], ['theirs', 'hand-top']]) for (const [n, kind] of want[side]) { await brush(page, `Your ${kind}`); for (let i = 0; i < n; i++) await page.click(`#${id} .add`) }
+}
+const own = (page, text) => page.click(`#own-buttons button:text-is("${text}")`)
+const says = (page, re) => page.waitForFunction((r) => new RegExp(r).test(document.getElementById('status').textContent), re.source)
+/** Flash: right goes up, wrong goes down and is marked, a retry changes nothing, and all 40 pieces can be put back. */
+async function flash(options, name) {
+  const page = await open(options)
+  await tab(page, 'flash'); await says(page, /You see 1 piece for 1 second/); await shot(page, `${name}-flash-ready`)
+  const look = async (button) => {
+    // Watch the board from before the press: the pieces are there for a moment only.
+    await page.evaluate(() => { window.flashed = null; new MutationObserver((_, o) => { const s = document.getElementById('status').textContent; if (s === 'Look!') { window.t0 = performance.now(); window.flashed = [...document.querySelectorAll('.table button:not(#palette button)')].map((b) => b.ariaLabel) } else if (window.flashed) { window.t1 = performance.now(); o.disconnect() } }).observe(document.body, { childList: true, subtree: true, characterData: true }) })
+    await own(page, button); await says(page, /^Put back/)
+    const labels = await page.evaluate(() => window.flashed), cut = labels.findIndex((t) => /^\d[a-i],/.test(t)), end = labels.findLastIndex((t) => /^\d[a-i],/.test(t)) + 1
+    const held = (l) => l.map((t) => t.split(' ').slice(0, 2))
+    assert.equal((await seen(page)).board.length, 0, 'the pieces are gone')
+    return { board: labels.slice(cut, end).filter((t) => !/empty/.test(t)).map((t) => t.split(', ')), theirs: held(labels.slice(0, cut)), mine: held(labels.slice(end)) }
+  }
+  const size = (w) => w.board.length + [...w.mine, ...w.theirs].reduce((a, [n]) => a + Number(n), 0)
+  let want = await look('Show the position')
+  for (const n of [1, 2, 3]) {
+    assert.equal(size(want), n);
+    await put(page, want); await own(page, 'Check'); await says(page, new RegExp(`All right. Up to level ${n + 1}`))
+    want = await look('Next')
+  }
+  // Wrong: one pawn only. Down a level, marked, and both boards can be seen.
+  await brush(page, 'Your pawn'); await page.click('[data-at="5e"]'); await own(page, 'Check'); await says(page, /of 4 pieces right.*Down to level 3/)
+  assert.ok(await page.locator('.sq.miss').count() >= 2); assert.deepEqual(await seen(page), want); await shot(page, `${name}-flash-wrong`)
+  await own(page, 'Show my answer'); assert.equal((await seen(page)).board.length, 1)
+  assert.deepEqual(await look('Same again'), want, 'the same position'); await put(page, want); await own(page, 'Check'); await says(page, /All right. The level stays/)
+  await page.selectOption('#mem-level', '40'); want = await look('Show the position'); assert.equal(size(want), 40)
+  await put(page, want); await shot(page, `${name}-flash-full`); await fits(page, 'flash'); await own(page, 'Check'); await says(page, /All right. You stay on level 40/)
+  await page.selectOption('#mem-seconds', '3'); await says(page, /You see 1 piece for 3 seconds/) // its own level
+  await page.reload(); await says(page, /for 3 seconds/); await page.selectOption('#mem-seconds', '1'); await says(page, /You see 40 pieces/)
+  await tab(page, 'history'); await page.selectOption('#filter', 'flash') // other tests may use the same server
+  await page.waitForFunction(() => document.querySelectorAll('#rows button').length >= 6); await page.locator('#rows button', { hasText: '40 pieces' }).first().click(); await says(page, /40 pieces in 1 s: All right/); assert.equal(size(await seen(page)), 40)
+  await page.context().close()
+}
+/** Follow the moves: the position is right when the page's own rules say so, by building and by naming squares. */
+async function follow(options, name) {
+  const page = await open(options)
+  await tab(page, 'follow'); await says(page, /Learn this position/); await shot(page, `${name}-follow`)
+  for (const n of [1, 2]) {
+    await own(page, 'Hide it and listen'); await says(page, new RegExp(`^${n} of ${n}: [▲△]`))
+    assert.equal((await seen(page)).board.length, 0); await says(page, /^Build the position/)
+    await brush(page, 'Your king'); await page.click('[data-at="5e"]'); await own(page, 'Check'); await says(page, /pieces right/)
+    const want = await seen(page); await page.waitForFunction((c) => document.querySelectorAll('#steps li').length === c, n === 1 ? 1 : 2)
+    await own(page, 'Same again'); await says(page, /Learn this/); await own(page, 'Hide it and listen'); await says(page, /^Build/)
+    await put(page, want); await own(page, 'Hear the moves again'); await says(page, /^1 of/); await says(page, /^Build.*40 of 40/)
+    await own(page, 'Check'); await says(page, /All right. The level stays/)
+    await page.selectOption('#mem-level', '2'); await says(page, /Learn this position/)
+  }
+  await page.selectOption('#mem-voice', 'en'); await page.selectOption('#mem-answer', 'quiz')
+  await own(page, 'Hide it and listen'); await says(page, /^1 of 2: (You|Opponent): /); await says(page, /^What is on/); await shot(page, `${name}-follow-quiz`)
+  for (let i = 0; i < 3; i++) await own(page, 'Empty square').catch(() => {})
+  await says(page, /squares right. Down to level 1/)
+  const marked = await page.locator('.sq.miss').evaluateAll((l) => l.map((b) => b.ariaLabel)); assert.ok(marked.length >= 1 && marked.every((t) => !/empty/.test(t)))
+  await fits(page, 'follow')
+  await tab(page, 'history'); await page.selectOption('#filter', 'follow'); await page.waitForFunction(() => document.querySelectorAll('#rows button').length >= 5); await page.locator('#rows button', { hasText: '2 moves' }).first().click(); await page.click('#last'); await says(page, /2 moves in the head/); assert.equal(await page.locator('#steps li').count(), 2)
+  await page.context().close()
+}
+/** What is said, with a stand-in voice: test browsers have none. */
+async function speaks() {
+  const { words } = await import('./static/memory.js'), pos = { side: 'b', board: { '4i': 'G', '6i': 'G', '8h': 'B', '2b': '+r' }, hand: { b: { P: 1 }, w: {} } }
+  const both = (legal, move, p = pos) => [true, false].flatMap((ja) => Object.values(words(p, legal, move, 'b', ja)))
+  assert.deepEqual(both(['4i5h', '6i5h'], '4i5h'), ['▲５八金（49から）', 'せんて、ご、はち、きん。よん、きゅう、から', 'You: gold 5h from 4i', 'You, gold, 5 H, from 4 I'])
+  assert.deepEqual(both(['4i4h'], '4i4h'), ['▲４八金', 'せんて、よん、はち、きん', 'You: gold 4h', 'You, gold, 4 H'])
+  assert.equal(both(['8h2b', '8h2b+'], '8h2b+')[0], '▲２二角成'); assert.equal(both(['8h2b', '8h2b+'], '8h2b')[0], '▲２二角不成')
+  assert.equal(both(['P*5e'], 'P*5e')[0], '▲５五歩打'); assert.equal(both(['2b2a'], '2b2a', { ...pos, side: 'w' })[0], '△２一龍')
+  const page = await open({})
+  await page.addInitScript(() => {
+    window.said = []
+    Object.defineProperty(window, 'speechSynthesis', { value: { getVoices: () => [{ lang: 'ja-JP', localService: true }, { lang: 'en-US', localService: true }], cancel() {}, speak(u) { said.push([u.lang, u.text]); setTimeout(() => u.onend(), 50) } } })
+    window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } set voice(v) { this.v = v } }
+  })
+  await page.reload(); await page.locator('.sq').first().waitFor()
+  await tab(page, 'follow'); await page.selectOption('#mem-level', '3'); await says(page, /Learn this/); await own(page, 'Hide it and listen'); await says(page, /^Build/)
+  const ja = await page.evaluate(() => said.splice(0)); assert.equal(ja.length, 3); assert.ok(ja.every(([l, t]) => l === 'ja-JP' && /^(せんて|ごて)、[ぁ-ん、。]+$/.test(t)), JSON.stringify(ja))
+  assert.equal(await page.locator('#advice').isVisible(), false)
+  await page.selectOption('#mem-voice', 'en'); await own(page, 'Hear the moves again'); await says(page, /^1 of 3: (You|Opponent)/); await says(page, /^Build/)
+  const en = await page.evaluate(() => said.splice(0)); assert.equal(en.length, 3); assert.ok(en.every(([l, t]) => l === 'en-US' && /^(You|Opponent), /.test(t)))
+  await page.context().close()
+}
+/** Blind mate: nothing on the board says where the pieces are, wrong moves are refused, and the mate is played blind. */
+async function blind(options, name) {
+  const page = await open(options)
+  let asked, moves = []
+  page.on('response', async (r) => { if (r.url().endsWith('/api/mate')) { asked = r.request().postDataJSON(); const v = await r.json().catch(() => null); if (v?.ok) moves = v.moves } })
+  await tab(page, 'blind'); await page.selectOption('#mem-look', '0'); await page.selectOption('#mem-voice', 'off')
+  for (const n of [1, 2]) {
+    await page.selectOption('#length', String(n)); await says(page, new RegExp(`Mate in ${n} .*then hide it`)); await page.waitForFunction(() => document.querySelectorAll('.sq .piece').length)
+    const id = Number(/Puzzle (\d+)/.exec(await page.locator('#title').textContent())[1]), king = await page.locator('.sq[aria-label$="opponent\'s king"]').getAttribute('data-at'), before = await seen(page)
+    await own(page, 'Hide the pieces'); await shot(page, `${name}-blind`)
+    assert.equal(await page.locator('.sq .piece').count(), 0); assert.ok((await page.locator('.sq').evaluateAll((l) => l.map((b) => b.ariaLabel))).every((t) => /^\d[a-i]$/.test(t)))
+    await play(page, king + '5e'); assert.match(await page.locator('#advice').textContent(), /not a legal move|not legal/)
+    const peeked = page.waitForFunction(look, true); await own(page, 'Peek'); assert.deepEqual(await (await peeked).jsonValue(), before); await page.waitForFunction(() => !document.querySelectorAll('.sq .piece').length)
+    // The defence has a choice, so the line is asked again after each reply.
+    const names = { P: 'pawn', L: 'lance', N: 'knight', S: 'silver', G: 'gold', B: 'bishop', R: 'rook' }
+    for (let i = 0; i < n; i++) {
+      if (i) await says(page, /^Opponent: .*Your move/)
+      const { line: [m] } = await page.evaluate((q) => fetch('api/mate/line', { method: 'POST', body: JSON.stringify(q) }).then((r) => r.json()), { puzzle: id, mirror: asked.mirror, moves })
+      await page.click(m[1] === '*' ? `#hand-bottom button[aria-label="Drop a ${names[m[0]]}"]` : `[data-at="${m.slice(0, 2)}"]`); await page.click(`[data-at="${m.slice(2, 4)}"]`)
+      if (await page.locator('#promote').isVisible()) await page.click(`#promote button[value="${m.slice(4)}"]`)
+    }
+    await says(page, /^Checkmate/); assert.ok(await page.locator('.sq .piece').count() > 5, 'the mate is shown')
+  }
+  await page.selectOption('#mem-look', '5'); await says(page, /disappears after 5/); await page.waitForFunction(() => document.querySelectorAll('.sq .piece').length); await page.waitForFunction(() => !document.querySelectorAll('.sq .piece').length)
+  await own(page, 'Answer'); await says(page, /That was the mate/); await fits(page, 'blind')
+  await tab(page, 'mates'); await idle(page); assert.ok(await page.locator('.sq .piece').count() > 5)
+  await page.context().close()
+}
 // Given positions: promotion, a drop, mate and an illegal move.
 async function special() {
   const page = await open({})
@@ -351,9 +475,12 @@ async function special() {
 }
 try {
   const desk = { viewport: { width: 1200, height: 900 } }, phone = { viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true, colorScheme: 'dark' }
-  await Promise.all([learn('sente', desk, 'desktop'), learn('gote', phone, 'phone'), game('sente', desk, 'desktop'), game('gote', phone, 'phone'), special(),
+  const memory = () => [flash(desk, 'desktop'), flash(phone, 'phone'), follow(desk, 'desktop'), follow(phone, 'phone'), blind(desk, 'desktop'), blind(phone, 'phone'), speaks()]
+  if (process.env.ONLY === 'memory') await Promise.all(memory())
+  else await Promise.all([learn('sente', desk, 'desktop'), learn('gote', phone, 'phone'), game('sente', desk, 'desktop'), game('gote', phone, 'phone'), special(),
     allLines(desk, 'desktop'), allTraps(phone, 'phone'), mates(1, desk, 'desktop1'), mates(2, phone, 'phone'), mates(3, desk, 'desktop'),
-    withAFriend(), keeps(phone, 'phone'), recorder(desk, 'desktop'), recorder(phone, 'phone'), installs()])
+    withAFriend(), keeps(phone, 'phone'), recorder(desk, 'desktop'), recorder(phone, 'phone'), installs(),
+    ...memory()])
   assert.deepEqual(errors.filter((e) => !/status of 503/.test(e)), [])
   console.log('browser test passed')
 } finally { await browser.close(); for (const app of apps) app.kill() }

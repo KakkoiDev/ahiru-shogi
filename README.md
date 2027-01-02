@@ -12,7 +12,8 @@ There are two ways to run it, from the same files:
 Both can be installed as an app, from the browser's menu or, on an iPhone, with Share and Add to Home Screen. The public
 one works offline, except for games with a friend. The other needs your server, and says so when it cannot reach it.
 
-The screens are in four sections: Learn (Order, Lines, Traps), Puzzles (Checkmates, My mistakes), Play (Engine, A friend)
+The screens are in five sections: Learn (Order, Lines, Traps), Puzzles (Checkmates, My mistakes), Memory (Flash, Follow,
+Blind mate), Play (Engine, A friend)
 and Games (Record a game, History).
 
 - **Order**: your ten moves as sente or gote, with or without hints.
@@ -22,6 +23,12 @@ and Games (Record a game, History).
   position arose
   (`static/puzzles.json`; the games are in `testdata/puzzle-games.json`). Every move gives check,
   and any move that still mates in time is right.
+- **Flash**: see part of a checkmate position for 1, 3 or 5 seconds, then put it back, captured pieces included. Level 1 is
+  one piece and level 40 all of them, added outward from the king under attack. All right is one level up, anything else one
+  down; each time has its own level.
+- **Follow**: learn a position from a bot game, then hear the next moves, in Japanese or English, and build the position
+  they lead to, or name three squares. The level is the number of moves. The games are in `static/games.json`.
+- **Blind mate**: a checkmate puzzle whose pieces disappear before you play it. The defence is said aloud.
 - **Engine**: a game at four strengths. The next Duck move is marked, with a warning when it ignores a threat.
 - **A friend**: a game with a person, by invite link. The link is the other seat. Your own server offers two kinds:
   - *on your Tailscale network*: the server keeps the game. The link opens that one game and nothing else, for anyone
@@ -38,7 +45,10 @@ and Games (Record a game, History).
 
 ## What is kept
 
-On the public page: in your browser only. On your own server: in `~/Library/Application Support/Ahiru` (`-data`), readable by the server's user only:
+On the public page: in your browser, and nowhere else unless you connect it to your own server (**Save to my own server**, or
+the link at the bottom of the app on that server). Then every game and training also goes to that server's history,
+each time it can be reached; the server takes this only from the public page's address (`-site`) and the owner's Tailscale account,
+and lets that page read nothing. On your own server: in `~/Library/Application Support/Ahiru` (`-data`), readable by the server's user only:
 
 - `records.jsonl`: one event a line (`start`, `move`, `reply`, `undo`, `hint`, `answer`, `level`, `end`), grouped by
   `session`. In a `move`, `ok: false` is a wrong try. Nothing is rewritten.

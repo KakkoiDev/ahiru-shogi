@@ -153,3 +153,42 @@ func TestSignInAndRoutes(t *testing.T) {
 		}
 	}
 }
+
+// The public page may add to the owner's history, and do nothing else. No other site, and no other person, may.
+func TestPublicPageSaves(t *testing.T) {
+	t.Parallel()
+	a := testApp(t, t.TempDir(), "me@example.com")
+	h := a.handler()
+	do := func(method, path, origin, login, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "https://mac.example.ts.net"+path, strings.NewReader(body))
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Sec-Fetch-Site", "cross-site")
+		r.Header.Set("Tailscale-User-Login", login)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	const me, body = "me@example.com", `{"events":[{"id":"1","session":"s","kind":"friends","ev":"start","data":{}}]}`
+	if w := do("OPTIONS", "/api/record", publicSite, me, ""); w.Code != 204 || w.Header().Get("Access-Control-Allow-Origin") != publicSite {
+		t.Errorf("preflight: %d %v", w.Code, w.Header())
+	}
+	for _, x := range []struct{ method, path, origin, login string }{
+		{"POST", "/api/record", "https://evil.example", me}, {"POST", "/api/record", publicSite, "other@example.com"}, {"POST", "/api/record", publicSite, ""},
+		{"POST", "/api/records", publicSite, me}, {"POST", "/api/recorded/delete", publicSite, me}, {"POST", "/api/games/new", publicSite, me}, {"OPTIONS", "/api/records", publicSite, me},
+	} {
+		if w := do(x.method, x.path, x.origin, x.login, body); w.Code < 400 || w.Header().Get("Access-Control-Allow-Origin") == publicSite && x.path != "/api/record" {
+			t.Errorf("%+v: %d %v", x, w.Code, w.Header())
+		}
+	}
+	if n := len(a.records.all()); n != 0 {
+		t.Fatalf("%d events were saved by others", n)
+	}
+	for range 2 { // sent twice, kept once
+		if w := do("POST", "/api/record", publicSite, me, body); w.Code != 200 || w.Header().Get("Access-Control-Allow-Origin") != publicSite {
+			t.Fatalf("save: %d %s", w.Code, w.Body)
+		}
+	}
+	if n := len(a.records.all()); n != 1 {
+		t.Errorf("%d events, want 1", n)
+	}
+}
