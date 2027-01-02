@@ -9,6 +9,9 @@ There are two ways to run it, from the same files:
 - **Your own server**: a small Go program behind `tailscale serve`. Only the owner's Tailscale account gets in, and the
   history of all your devices is kept in one place.
 
+Both can be installed as an app, from the browser's menu or, on an iPhone, with Share and Add to Home Screen. The public
+one works offline, except for games with a friend. The other needs your server, and says so when it cannot reach it.
+
 The screens are in four sections: Learn (Order, Lines, Traps), Puzzles (Checkmates, My mistakes), Play (Engine, A friend)
 and Games (Record a game, History).
 

@@ -958,5 +958,39 @@ if (local) {
   await invited()
   if (!isolated) $('broken').hidden = false
 }
+// --- as an installed app
+
+const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true
+if (guest) document.querySelector('link[rel=manifest]').remove() // one game is not an app to keep
+else {
+  const wanted = new URLSearchParams(location.search).get('open') // from the app icon's menu
+  if (wanted) {
+    if (modes[wanted] && !location.hash) { prefs.mode = wanted; prefs.last = { ...prefs.last, [groupOf(wanted)]: wanted }; save() }
+    window.history.replaceState(null, '', location.pathname)
+  }
+  if (!local) navigator.serviceWorker?.register('/sw.js').catch(() => { /* it only says that the Mac is away */ })
+  else if (installed) navigator.storage?.persist?.() // the history is only here: ask the browser to keep it
+  addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault()
+    $('install').hidden = false
+    $('install-now').onclick = async () => { await e.prompt(); $('install').hidden = true } // it can be asked once
+  })
+  addEventListener('appinstalled', () => { $('install').hidden = true })
+  if (!installed && navigator.standalone === false) { $('install').hidden = $('install-how').hidden = false; $('install-now').hidden = true } // iPhone and iPad have no install button
+  if (local) watchUpdates()
+}
+/** A new build of the public page waits until the person wants it, so that a game is not interrupted. */
+async function watchUpdates() {
+  const worker = navigator.serviceWorker, reg = await worker?.getRegistration()
+  if (!reg) return
+  const offer = () => {
+    if (!reg.waiting || !worker.controller) return
+    $('update').hidden = false
+    $('update-now').onclick = () => { worker.addEventListener('controllerchange', () => location.reload(), { once: true }); reg.waiting?.postMessage('update') }
+  }
+  offer()
+  reg.addEventListener('updatefound', () => reg.installing?.addEventListener('statechange', offer))
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}) }) // an installed app can stay open for days
+}
 if (!modes[prefs.mode]) prefs.mode = 'learn'
 enter()

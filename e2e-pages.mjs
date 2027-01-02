@@ -11,12 +11,13 @@ const require = createRequire((process.env.PLAYWRIGHT || `${homedir()}/Code/mini
 const { chromium } = require('playwright')
 await import('./build-pages.mjs')
 const relays = process.argv.includes('--relays'), shots = process.argv.slice(2).find((a) => a !== '--relays')
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' }
+let bump = false
+const types = { '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' }
 const site = createServer((q, r) => {
   const path = new URL(q.url, 'http://x').pathname
   try {
     if (!path.startsWith('/ahiru-shogi/')) throw new Error('outside the site')
-    const file = path === '/ahiru-shogi/' ? '/index.html' : path.slice(12), body = readFileSync(`_site${file}`)
+    const file = path === '/ahiru-shogi/' ? '/index.html' : path.slice(12), body = bump && file === '/sw.js' ? readFileSync('_site/sw.js', 'utf8').replace(/VERSION = '\w+'/, "VERSION = 'next'") : readFileSync(`_site${file}`)
     r.writeHead(200, { 'Content-Type': types[extname(file)] || 'text/plain' }); r.end(body)
   } catch { r.writeHead(404); r.end() }
 }).listen(18790, '127.0.0.1')
@@ -106,6 +107,31 @@ async function friends(name, from, ca, cb, net) {
   await a.close(); await b2.close()
   console.log(`a friend game works: ${name}`)
 }
+/** The installed app: it opens and trains without a network, and a new build is offered, not forced. */
+async function offline() {
+  const c = await context(), page = await open(c)
+  const { icons, shortcuts } = await page.evaluate(async () => (await fetch('manifest.webmanifest')).json())
+  for (const i of icons) assert.equal(await page.evaluate(async (s) => (await fetch(s)).status, i.src), 200, i.src)
+  assert.ok(!shortcuts.some((s) => /record/.test(s.url)))
+  const cdp = await c.newCDPSession(page)
+  assert.deepEqual((await cdp.send('Page.getInstallabilityErrors')).installabilityErrors.filter((e) => e.errorId !== 'in-incognito'), [])
+  await page.evaluate(async () => { const n = (await (await caches.open((await caches.keys())[0])).keys()).length; if (n < 30) throw new Error(`only ${n} files kept`) })
+  await c.setOffline(true)
+  await page.goto(`${SITE}?open=mates`); await page.waitForFunction(() => !document.getElementById('hint').disabled && /Every move gives check/.test(document.getElementById('status').textContent), null, { timeout: 30000 })
+  assert.equal(await page.evaluate(() => crossOriginIsolated), true)
+  await page.click('#answer'); await page.waitForFunction(() => document.getElementById('next').checkVisibility(), null, { timeout: 30000 })
+  await tab(page, 'play'); await status(page, /^Your move/); await play(page, '2g2f'); await page.waitForFunction(() => JSON.parse(localStorage.getItem('ahiru-trainer')).moves.length === 2)
+  await c.setOffline(false)
+  if (!process.env.SITE) {
+    bump = true // the site is deployed again
+    await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration()).update() })
+    await page.locator('#update').waitFor(); await page.click('#update-now'); await page.locator('#update').waitFor({ state: 'hidden' })
+    await status(page, /^Your move/)
+    await page.waitForFunction(async () => (await caches.keys()).join() === 'ahiru-next')
+  }
+  await c.close()
+  console.log('the app works offline and updates')
+}
 /** What a stranger with the link may not do: move for the other side, rewrite the game, or send nonsense. */
 async function cheats() {
   const c = await context(), a = await open(c, `${SITE}?net=tabs`)
@@ -131,7 +157,7 @@ async function cheats() {
 }
 try {
   const both = await context()
-  const jobs = [agrees(), trains(), friends('public', SITE, both, both, '?net=tabs'), cheats()]
+  const jobs = [agrees(), offline(), trains(), friends('public', SITE, both, both, '?net=tabs'), cheats()]
   if (relays) jobs.push(friends('from-the-app', APP, await context(), await context(), ''))
   await Promise.all(jobs)
   assert.deepEqual(errors, [])

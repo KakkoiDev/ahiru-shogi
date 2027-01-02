@@ -95,3 +95,8 @@ main{grid-template-columns:minmax(0,1fr);grid-template-rows:none;gap:0}.task,.ta
 .sub button{flex:1;padding:6px 4px;font-size:15px}.hand.full .whose{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 #next{flex:1 1 100%}.buttons>button{flex:1 1 auto;padding:6px 10px}}
 @media (max-width:480px) and (max-height:700px){.hand{min-height:44px}.hand button{min-height:40px}}
+
+.update{display:flex;gap:12px;align-items:center;justify-content:center;max-width:1080px;margin:8px auto}
+.install{margin-top:18px}.install p{margin:0;font-size:14px;color:var(--soft)}
+.offline{max-width:440px;margin:auto;padding:18vh 20px 40px;text-align:center}.offline h1{position:static;width:auto;height:auto;clip-path:none;font-size:24px;margin:16px 0 8px}
+.button{display:inline-block;background:var(--accent);color:var(--on-accent);border-radius:8px;padding:10px 22px;text-decoration:none;font-weight:600}

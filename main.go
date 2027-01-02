@@ -9,6 +9,7 @@ import (
 	"flag"
 	"io/fs"
 	"log"
+	"mime"
 	"net/http"
 	"os"
 	"os/signal"
@@ -105,6 +106,7 @@ func (a *app) handler() http.Handler {
 	if err != nil {
 		log.Fatal(err)
 	}
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(static))
 	// Invite links: the page for one game.
@@ -248,7 +250,7 @@ func (a *app) handler() http.Handler {
 		if a.owner(r) {
 			connect += " wss:" // a public game finds the other player through public relays
 		}
-		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src "+connect+"; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src "+connect+"; frame-ancestors 'none'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'")
 		http.NewCrossOriginProtection().Handler(mux).ServeHTTP(w, r)
 	})
 }

@@ -313,6 +313,19 @@ async function recorder(options, name) {
   await kept((g) => g.length === 2 && g.some((x) => x.moves.join() === '7g7f,3c3d'))
   await page.context().close()
 }
+/** The app installed from your own server: it can be installed, opens a screen from its menu, and says when the Mac is away. */
+async function installs() {
+  const page = await open({ viewport: { width: 375, height: 760 } }), c = page.context()
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  const cdp = await c.newCDPSession(page)
+  assert.deepEqual((await cdp.send('Page.getInstallabilityErrors')).installabilityErrors.filter((e) => e.errorId !== 'in-incognito'), [])
+  await page.goto(`${new URL(page.url()).origin}/?open=record`); await page.waitForFunction(() => /first move/.test(document.getElementById('status').textContent))
+  assert.equal(new URL(page.url()).search, '')
+  await c.setOffline(true); await page.reload(); await page.getByText('Your Mac cannot be reached').waitFor()
+  await shot(page, 'offline'); await fits(page, 'offline')
+  await c.setOffline(false); await page.click('.button'); await page.locator('.sq').first().waitFor()
+  await c.close()
+}
 // Given positions: promotion, a drop, mate and an illegal move.
 async function special() {
   const page = await open({})
@@ -340,7 +353,7 @@ try {
   const desk = { viewport: { width: 1200, height: 900 } }, phone = { viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true, colorScheme: 'dark' }
   await Promise.all([learn('sente', desk, 'desktop'), learn('gote', phone, 'phone'), game('sente', desk, 'desktop'), game('gote', phone, 'phone'), special(),
     allLines(desk, 'desktop'), allTraps(phone, 'phone'), mates(1, desk, 'desktop1'), mates(2, phone, 'phone'), mates(3, desk, 'desktop'),
-    withAFriend(), keeps(phone, 'phone'), recorder(desk, 'desktop'), recorder(phone, 'phone')])
+    withAFriend(), keeps(phone, 'phone'), recorder(desk, 'desktop'), recorder(phone, 'phone'), installs()])
   assert.deepEqual(errors.filter((e) => !/status of 503/.test(e)), [])
   console.log('browser test passed')
 } finally { await browser.close(); for (const app of apps) app.kill() }

@@ -5,6 +5,9 @@
 <title>Ahiru trainer</title>
 <meta name="theme-color" content="#2f6f6a">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-apple.png">
+<meta name="apple-mobile-web-app-title" content="Ahiru">
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js" type="module"></script>
 </head>
@@ -30,6 +33,7 @@
   </nav>
 </header>
 <p id="broken" class="advice broken" hidden>The engine cannot run in this browser. Update it, or leave private browsing, and load the page again.</p>
+<p id="update" class="advice update" hidden>A new version is ready. <button type="button" id="update-now">Update</button></p>
 <main>
   <section class="task">
     <p id="title" class="title"></p>
@@ -93,6 +97,10 @@
     <div id="rows" class="rows"></div>
     <p id="source" class="source" hidden></p>
     <p id="where-kept" class="source"></p>
+    <div id="install" class="install" hidden>
+      <button type="button" id="install-now">Install the app</button>
+      <p id="install-how" hidden>To install it: press Share in Safari, then <b>Add to Home Screen</b>.</p>
+    </div>
     <details>
       <summary>About the Duck</summary>
       <p>In the lessons, Black is sente (first) and White is gote (second). The Duck is a low, symmetric king shelter with a floating rook and an edge bishop. The castle (<span lang="ja">アヒル囲い</span>) is the king between two silvers, with the golds spread wide.</p>

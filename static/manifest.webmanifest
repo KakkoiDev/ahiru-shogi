@@ -1,0 +1,25 @@
+{
+  "id": "./",
+  "name": "Ahiru trainer",
+  "short_name": "Ahiru",
+  "description": "Learn the Duck shogi opening: lessons, traps, checkmate puzzles, and games against an engine or a friend.",
+  "lang": "en",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#eef2f0",
+  "theme_color": "#2f6f6a",
+  "categories": ["games", "education"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ],
+  "shortcuts": [
+    { "name": "Checkmate puzzles", "url": "./?open=mates" },
+    { "name": "Play the engine", "url": "./?open=play" },
+    { "name": "Play a friend", "url": "./?open=friends" },
+    { "name": "Record a game", "url": "./?open=record" }
+  ]
+}
