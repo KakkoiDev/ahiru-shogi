@@ -11,50 +11,63 @@
 <body>
 <header class="top">
   <h1><span lang="ja">アヒル戦法</span> Ahiru trainer</h1>
-  <nav class="seg" aria-label="Training">
+  <nav class="seg" aria-label="Sections">
+    <button type="button" data-group="learn">Learn</button>
+    <button type="button" data-group="puzzles">Puzzles</button>
+    <button type="button" data-group="play">Play</button>
+    <button type="button" data-group="games">Games</button>
+  </nav>
+  <nav class="sub" aria-label="In this section">
     <button type="button" data-mode="learn">Order</button>
     <button type="button" data-mode="lines">Lines</button>
     <button type="button" data-mode="traps">Traps</button>
-    <button type="button" data-mode="mates">Mates</button>
-    <button type="button" data-mode="play">Play</button>
-    <button type="button" data-mode="friends">Friends</button>
-    <button type="button" data-mode="record" data-server>Record</button>
-    <button type="button" data-mode="mistakes" data-server>Mistakes</button>
+    <button type="button" data-mode="mates">Checkmates</button>
+    <button type="button" data-mode="mistakes" data-server>My mistakes</button>
+    <button type="button" data-mode="play">Engine</button>
+    <button type="button" data-mode="friends">A friend</button>
+    <button type="button" data-mode="record" data-server>Record a game</button>
     <button type="button" data-mode="history">History</button>
   </nav>
 </header>
 <p id="broken" class="advice broken" hidden>The engine cannot run in this browser. Update it, or leave private browsing, and load the page again.</p>
 <main>
+  <section class="task">
+    <p id="title" class="title"></p>
+    <p id="status" class="status" role="status"></p>
+  </section>
   <section class="table" aria-label="Board">
     <div class="hand" id="hand-top"></div>
     <div id="board" class="board" role="group" aria-label="Shogi board"></div>
     <div class="hand" id="hand-bottom"></div>
   </section>
   <section class="side">
-    <p id="title" class="title"></p>
-    <p id="status" class="status" role="status"></p>
     <div id="advice" class="advice" hidden></div>
+    <div class="steps-nav" id="walk" role="group" aria-label="Step through the game" hidden>
+      <button type="button" id="first" aria-label="To the start">⏮&#xFE0E;</button>
+      <button type="button" id="back" aria-label="One move back">◀&#xFE0E;</button>
+      <button type="button" id="forward" aria-label="One move forward">▶&#xFE0E;</button>
+      <button type="button" id="last" aria-label="To the end">⏭&#xFE0E;</button>
+    </div>
     <div class="buttons">
       <button type="button" id="next" class="primary">Next</button>
       <button type="button" id="hint">Hint</button>
       <button type="button" id="answer">Answer</button>
       <button type="button" id="skip">Skip</button>
-      <button type="button" id="new">Start again</button>
+      <button type="button" id="new">Restart</button>
       <button type="button" id="undo">Take back</button>
       <button type="button" id="copy">Copy position</button>
       <button type="button" id="resign">Resign</button>
-      <button type="button" id="back">Back</button>
-      <button type="button" id="forward" class="primary">Forward</button>
+      <button type="button" id="analyse" class="primary" data-server hidden>Analyse my game</button>
+      <button type="button" id="train" class="primary" data-server hidden>Train my mistakes</button>
       <button type="button" id="cut" data-server hidden>Remove later moves</button>
-      <button type="button" id="analyse" class="primary" data-server hidden>Analyse</button>
       <button type="button" id="record-new" data-server hidden>New game</button>
-      <button type="button" id="remove-game" data-server hidden>Delete game</button>
     </div>
+    <figure id="graph" class="graph" data-server hidden><figcaption>Who was ahead: above the line, you</figcaption></figure>
     <p id="link-state" class="source"></p>
     <div id="invite" class="invite" hidden>
       <label for="link">Invite link</label>
-      <div class="buttons"><input id="link" readonly><button type="button" id="share" class="primary">Copy link</button></div>
-      <p id="reach"></p>
+      <div class="buttons"><input id="link" readonly><button type="button" id="share" class="primary">Copy link</button><button type="button" id="send" hidden>Send…</button></div>
+      <details><summary>How this link works</summary><p id="reach"></p></details>
     </div>
     <div class="controls">
       <label data-for="lines traps">Lesson <select id="lesson"></select></label>
@@ -65,9 +78,10 @@
       <label data-for="record" data-server>You played <select id="rec-side"><option value="sente">Sente (first)</option><option value="gote">Gote (second)</option></select></label>
       <label data-for="record" data-server>Result <select id="rec-result"><option value="">Not set</option><option value="won">I won</option><option value="lost">I lost</option><option value="draw">Draw</option></select></label>
       <label data-for="record" data-server>Played on <input id="rec-date" type="date"></label>
+      <button type="button" id="remove-game" class="danger" data-server hidden>Delete this game</button>
       <label data-for="friends">New game as <select id="friend-side"><option value="random">Either side</option><option value="sente">Sente (first)</option><option value="gote">Gote (second)</option></select></label>
-      <label data-for="friends" data-server>Link works <select id="friend-where"><option value="public">for anyone, peer to peer (public page)</option><option value="tailnet">on your Tailscale network</option></select></label>
-      <button type="button" data-for="friends" id="friend-new">Create a game</button>
+      <label data-for="friends" data-server>Who can join <select id="friend-where"><option value="public">Anyone with the link</option><option value="tailnet">My Tailscale network</option></select></label>
+      <button type="button" data-for="friends" id="friend-new" class="primary">Create a game</button>
       <label data-for="history">Show <select id="filter"><option value="">Everything</option><option value="friends">Games with friends</option><option value="play">Games with the engine</option><option value="mate">Mates</option><option value="mistake">Mistakes</option><option value="trap">Traps</option><option value="line">Lines</option><option value="learn">Order</option></select></label>
       <a data-for="history" id="export" href="/api/export" download="ahiru-history.json">Download everything</a>
       <label data-for="learn play">You play <select id="side"><option value="sente">Sente (first)</option><option value="gote">Gote (second)</option></select></label>

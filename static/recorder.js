@@ -94,7 +94,7 @@ export function make({ $, S, prefs, save, ask, show, run, draw, pretty, choose, 
         if (prefs.mode === 'record') draw()
       })
     },
-    async open(g) { await this.work; this.before = null; this.game = { ...g, by: page }; prefs.recorded = g.id; save(); this.follow(); await this.go(g.moves.length); $('status').scrollIntoView({ block: 'nearest' }) },
+    async open(g) { await this.work; this.before = null; this.game = { ...g, by: page }; prefs.recorded = g.id; save(); this.follow(); await this.go(g.moves.length); scrollTo({ top: 0 }) },
     async fresh() { await this.work; if (prefs.draft && this.problem) { S.note = 'The game on the board is not saved yet. Wait for that first.'; return draw() } this.before = null; this.game = empty(); prefs.recorded = ''; save(); return this.go(0) },
     async remove() {
       const g = this.game
@@ -138,14 +138,34 @@ export function make({ $, S, prefs, save, ask, show, run, draw, pretty, choose, 
       if (!g.analysis) return S.legal.length ? here : 'The game is over. Press Analyse to look for your mistakes.'
       const m = g.analysis.mistakes, now = m.find((x) => x.ply === this.at - 1)
       if (now) return `${now.mate ? 'You missed a mate' : 'A mistake'}: ${pretty(now.best)} was better${now.reply ? `. ${pretty(now.move)} allows ${pretty(now.reply)}` : ''}.`
-      const total = m.length ? `${m.length} ${m.length === 1 ? 'mistake' : 'mistakes'} of yours; find ${m.length === 1 ? 'it' : 'them'} in the list, or train ${m.length === 1 ? 'it' : 'them'} in Mistakes.` : 'No big mistake of yours.'
+      const total = m.length ? `${m.length} ${m.length === 1 ? 'mistake' : 'mistakes'} of yours, marked below.` : 'No big mistake of yours.'
       return this.at === n ? total : `Position ${this.at}: ${score(g.analysis.scores[this.at])}.`
     },
     list() {
       const g = this.game, bad = new Map((g.analysis?.mistakes || []).map((m) => [m.ply, m]))
-      return g.moves.map((move, i) => { const m = bad.get(i); return { move, why: m ? `${m.mate ? 'missed mate' : 'mistake'}; ${pretty(m.best)} was better` : '', wrong: Boolean(m), done: i < this.at, next: i === this.at - 1, them: (i % 2 === 0) !== (g.side === 'sente'), go: () => this.go(i + 1) } })
+      return g.moves.map((move, i) => { const m = bad.get(i); return { move, why: m ? `${m.mate ? 'missed mate' : 'mistake'}` : '', wrong: Boolean(m), done: i < this.at, next: i === this.at - 1, them: (i % 2 === 0) !== (g.side === 'sente'), go: () => this.go(i + 1) } })
     },
-    listTitle: 'Moves (press one to go there)',
+    listTitle: 'Moves',
+    /** The engine's view of the whole game; press it to go to a move. */
+    graph(box) {
+      const a = this.game.analysis, w = 300, h = 64
+      box.hidden = !a
+      if (!a) return
+      const NS = 'http://www.w3.org/2000/svg', put = (name, attrs, into) => { const e = document.createElementNS(NS, name); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); into.append(e); return e }
+      const svg = document.createElementNS(NS, 'svg'), x = (n) => 4 + n / (a.scores.length - 1) * (w - 8)
+      const y = (n) => h / 2 - (2 / (1 + Math.exp(-n / 600)) - 1) * (h / 2 - 5) // flat where the game is decided
+      svg.setAttribute('viewBox', `0 0 ${w} ${h}`); svg.setAttribute('role', 'img')
+      svg.setAttribute('aria-label', `Who was ahead after each move. Now: ${score(a.scores[this.at])}.`)
+      const points = a.scores.map((n, i) => `${x(i).toFixed(1)} ${y(n).toFixed(1)}`)
+      put('path', { class: 'area', d: `M${x(0)} ${h / 2}L${points.join('L')}L${x(a.scores.length - 1)} ${h / 2}Z` }, svg)
+      put('line', { class: 'even', x1: 0, x2: w, y1: h / 2, y2: h / 2 }, svg)
+      put('path', { class: 'curve', d: `M${points.join('L')}` }, svg)
+      put('line', { class: 'now', x1: x(this.at), x2: x(this.at), y1: 0, y2: h }, svg)
+      for (const m of a.mistakes) put('circle', { class: 'bad', cx: x(m.ply + 1), cy: y(a.scores[m.ply + 1]), r: 3.5 }, svg)
+      svg.onclick = (e) => { const r = svg.getBoundingClientRect(); this.go(Math.round(((e.clientX - r.x) / r.width * w - 4) / (w - 8) * (a.scores.length - 1))) }
+      box.querySelector('svg')?.remove()
+      box.append(svg)
+    },
     rows() {
       return this.games.map((g) => ({
         name: `Against ${other(g)}`, when: `${g.date}T12:00`, current: g.id === this.game.id,
@@ -157,7 +177,7 @@ export function make({ $, S, prefs, save, ask, show, run, draw, pretty, choose, 
 
   const key = (p) => `mistake:${p.game.id}:${p.ply}:${p.move}`
   const mistakes = {
-    all: [], queue: [], puzzle: null, found: '', helped: false, problem: '', loading: false,
+    only: '', all: [], queue: [], puzzle: null, found: '', helped: false, problem: '', loading: false,
     title() { const p = this.puzzle; return p ? `Against ${other(p.game)}, move ${p.ply + 1} · ${this.all.filter((x) => finished(key(x))).length} of ${this.all.length} solved` : 'Puzzles from your own games' },
     async begin(again = false) {
       newTurn()
@@ -175,6 +195,10 @@ export function make({ $, S, prefs, save, ask, show, run, draw, pretty, choose, 
         const known = new Map(this.all.map((p) => [key(p), p]))
         this.queue = this.queue.map((p) => known.get(key(p))).filter(Boolean)
         if (!this.queue.length) this.queue = this.all.map((p) => [Math.random() + (finished(key(p)) ? 1 : 0), p]).sort((a, b) => b[0] - a[0]).map(([, p]) => p)
+        if (this.only) { // straight from a game: its mistakes first
+          this.queue = [...this.queue.filter((p) => p.game.id !== this.only), ...this.all.filter((p) => p.game.id === this.only).reverse()]
+          this.only = ''
+        }
         this.puzzle = this.queue.pop() || null
       }
       Object.assign(this, { found: '', helped: false })
@@ -211,7 +235,7 @@ export function make({ $, S, prefs, save, ask, show, run, draw, pretty, choose, 
       const p = this.puzzle
       if (this.problem) return this.problem
       if (this.loading) return 'Loading…'
-      if (!p) return 'No mistakes here yet. Record a game and press Analyse; each big mistake of yours becomes a puzzle.'
+      if (!p) return 'No mistakes here yet. In Games, record a game and analyse it. Each big mistake of yours becomes a puzzle.'
       if (!this.found) return p.mate ? 'You missed a forced mate here. Find it.' : 'Your move in the game was a mistake here. Find a better one.'
       return `${this.found === p.best ? 'Yes, the engine’s choice' : 'Good'}. In the game you played ${pretty(p.move)}${p.reply ? `, which allows ${pretty(p.reply)}` : ''}.`
     },

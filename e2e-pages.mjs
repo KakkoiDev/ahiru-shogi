@@ -36,6 +36,12 @@ async function open(c, url = SITE) {
   return page
 }
 const status = (page, want) => page.waitForFunction((w) => new RegExp(w).test(document.getElementById('status').textContent), want.source, { timeout: 60000 })
+/** Opens a screen: its section first, then the screen, when the section has more than one. */
+const tab = async (page, name) => {
+  const group = { learn: 'learn', lines: 'learn', traps: 'learn', mates: 'puzzles', mistakes: 'puzzles', play: 'play', friends: 'play', record: 'games', history: 'games' }[name]
+  await page.click(`[data-group=${group}]`)
+  const b = page.locator(`[data-mode=${name}]`); if (await b.isVisible()) await b.click()
+}
 const play = async (page, m) => { await page.click(`[data-at="${m.slice(0, 2)}"]`); await page.click(`[data-at="${m.slice(2, 4)}"]`) }
 const count = (page, n) => page.waitForFunction((c) => document.querySelectorAll('#steps li').length === c, n)
 const shot = (page, name) => shots && page.screenshot({ path: `${shots}/${name}.png`, fullPage: true })
@@ -64,16 +70,16 @@ async function agrees() {
 async function trains() {
   const c = await context({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true }), page = await open(c)
   await play(page, '2g2f'); await play(page, '7g7f')
-  await page.click('[data-mode=traps]')
+  await tab(page, 'traps')
   await page.waitForFunction(() => !document.getElementById('hint').disabled); await page.click('#answer')
   await page.waitForFunction(() => document.getElementById('next').checkVisibility(), null, { timeout: 30000 })
-  await page.click('[data-mode=mates]'); await page.waitForFunction(() => !document.getElementById('hint').disabled); await page.click('#answer')
+  await tab(page, 'mates'); await page.waitForFunction(() => !document.getElementById('hint').disabled); await page.click('#answer')
   await page.waitForFunction(() => document.getElementById('next').checkVisibility())
-  await page.click('[data-mode=play]'); await status(page, /^Your move/)
+  await tab(page, 'play'); await status(page, /^Your move/)
   await play(page, '2g2f'); await page.waitForFunction(() => JSON.parse(localStorage.getItem('ahiru-trainer')).moves.length === 2)
   await shot(page, 'pages-phone')
   await page.reload(); await status(page, /^Your move/)
-  await page.click('[data-mode=history]'); await page.waitForFunction(() => document.querySelectorAll('#rows button').length === 4)
+  await tab(page, 'history'); await page.waitForFunction(() => document.querySelectorAll('#rows button').length === 4)
   const [file] = await Promise.all([page.waitForEvent('download'), page.click('#export')])
   assert.ok(JSON.parse(readFileSync(await file.path())).events.length >= 8)
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth); assert.ok(wide <= 0, `${wide}px too wide`)
@@ -81,7 +87,7 @@ async function trains() {
 }
 /** One game by link. Both on the public page, or made in the app on the Mac and opened on the public page. */
 async function friends(name, from, ca, cb, net) {
-  const a = await open(ca, from + net); await a.click('[data-mode=friends]')
+  const a = await open(ca, from + net); await tab(a, 'friends')
   if (from === APP) await a.selectOption('#friend-where', 'public')
   await a.selectOption('#friend-side', 'sente'); await a.click('#friend-new'); await status(a, /has not opened the link/)
   const link = await a.inputValue('#link'); assert.match(link, /#g=[0-9a-f]{32}\.gote$/)
@@ -96,14 +102,14 @@ async function friends(name, from, ca, cb, net) {
   const b2 = await open(cb, SITE + net + hash); await count(b2, 5)
   await status(b2, /^Your move/); await b2.click('#resign'); await b2.click('#sure button[value=yes]')
   await status(a, /Resignation\. You win!/); await status(b2, /Resignation\. .* wins/)
-  for (const p of [a, b2]) { await p.click('[data-mode=history]'); await p.waitForFunction((n) => document.querySelectorAll('#rows button').length === n, ca === cb ? 2 : 1); await p.click('#rows button'); await count(p, 5) }
+  for (const p of [a, b2]) { await tab(p, 'history'); await p.waitForFunction((n) => document.querySelectorAll('#rows button').length === n, ca === cb ? 2 : 1); await p.click('#rows button'); await count(p, 5) }
   await a.close(); await b2.close()
   console.log(`a friend game works: ${name}`)
 }
 /** What a stranger with the link may not do: move for the other side, rewrite the game, or send nonsense. */
 async function cheats() {
   const c = await context(), a = await open(c, `${SITE}?net=tabs`)
-  await a.click('[data-mode=friends]'); await a.selectOption('#friend-side', 'sente'); await a.click('#friend-new'); await status(a, /has not opened/)
+  await tab(a, 'friends'); await a.selectOption('#friend-side', 'sente'); await a.click('#friend-new'); await status(a, /has not opened/)
   const key = /#g=(\w+)/.exec(await a.inputValue('#link'))[1]
   const b = await c.newPage(); await b.goto(`${SITE}style.css`)
   await b.evaluate(async (k) => {

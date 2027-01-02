@@ -9,24 +9,28 @@ There are two ways to run it, from the same files:
 - **Your own server**: a small Go program behind `tailscale serve`. Only the owner's Tailscale account gets in, and the
   history of all your devices is kept in one place.
 
+The screens are in four sections: Learn (Order, Lines, Traps), Puzzles (Checkmates, My mistakes), Play (Engine, A friend)
+and Games (Record a game, History).
+
 - **Order**: your ten moves as sente or gote, with or without hints.
 - **Lines**: five known continuations with the reason for each move. `static/lines.json` names each source.
 - **Traps**: traps to set and gotchas to avoid, one decision each (`static/traps.json`).
-- **Mates**: proven puzzles from games between two bots, one of which, and sometimes both, played the whole Duck before the
+- **Checkmates**: proven puzzles from games between two bots, one of which, and sometimes both, played the whole Duck before the
   position arose
   (`static/puzzles.json`; the games are in `testdata/puzzle-games.json`). Every move gives check,
   and any move that still mates in time is right.
-- **Play**: a game at four strengths. The next Duck move is marked, with a warning when it ignores a threat.
-- **Friends**: a game with a person, by invite link. The link is the other seat. Your own server offers two kinds:
+- **Engine**: a game at four strengths. The next Duck move is marked, with a warning when it ignores a threat.
+- **A friend**: a game with a person, by invite link. The link is the other seat. Your own server offers two kinds:
   - *on your Tailscale network*: the server keeps the game. The link opens that one game and nothing else, for anyone
     who has it and can reach the server.
   - *for anyone*: the link opens the public page, and the two browsers talk directly
     ([p2p-core](https://github.com/KakkoiDev/p2p-core), found through public relays). Each side checks the other's moves.
     Moves cross while both have the game open, and the page says how the two are connected. Some mobile and office
     networks block direct links; as on Schness, the public page then tries the owner's relay, which has to list this site.
-- **Record** (your own server only): put in a game you played elsewhere, moving the pieces of both sides. Go back to
-  correct a move, name the opponent, keep or delete each game. **Analyse** scores every position and marks your mistakes.
-- **Mistakes** (your own server only): those mistakes as puzzles. Any move about as good as the engine's is right.
+- **Record a game** (your own server only): put in a game you played elsewhere, moving the pieces of both sides. Go back to
+  correct a move, name the opponent, keep or delete each game. **Analyse my game** draws who was ahead and marks your
+  mistakes. The arrow keys step through it.
+- **My mistakes** (your own server only): those mistakes as puzzles. Any move about as good as the engine's is right.
 - **History**: every game and training, with wrong tries, hints and times. Step through them, or download it all.
 
 ## What is kept

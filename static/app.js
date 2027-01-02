@@ -18,7 +18,7 @@ const [steps, lines, traps, puzzles] = await Promise.all(['steps.json', 'lines.j
 
 // --- what is kept: settings, the game in progress, and what you have finished
 
-const prefs = { mode: 'learn', side: 'sente', level: 'gentle', hints: true, moves: [], line: lines[0].id, trap: traps[0].id, length: 0, hide: false, auto: false, done: {}, game: '', friend: '', recorded: '', draft: null }
+const prefs = { mode: 'learn', side: 'sente', level: 'gentle', hints: true, moves: [], line: lines[0].id, trap: traps[0].id, length: 0, hide: false, auto: false, done: {}, game: '', friend: '', recorded: '', draft: null, last: {} }
 if (!guest) try { Object.assign(prefs, JSON.parse(localStorage.getItem(KEY)) || {}) } catch { /* a fresh start */ }
 const save = () => { if (!guest) try { localStorage.setItem(KEY, JSON.stringify(prefs)) } catch { /* private window */ } }
 const finished = (key) => prefs.done[key] === 1
@@ -59,6 +59,7 @@ async function ask(path, body) {
 }
 /** Puts a position from the server on the board. */
 function show(p, last = '') {
+  S.slide = Boolean(last) && parse(p.sfen).board[last.slice(2, 4)] !== S.pos.board[last.slice(2, 4)] // the move just made: show it moving
   Object.assign(S, { pos: parse(p.sfen), legal: p.legal, check: p.check, last, selected: '', hint: '' })
 }
 /** Runs the steps of a mode; a newer position stops it, and a failure is said instead of thrown. */
@@ -593,7 +594,7 @@ const history = {
     this.chosen = item
     S.me = item.kind === 'mate' ? item.sfen.split(' ')[1] : item.side === 'gote' ? 'w' : 'b'
     await this.go(0)
-    $('status').scrollIntoView({ block: 'nearest' })
+    scrollTo({ top: 0 })
   },
   /** Shows the position after the first `at` entries; a wrong try is shown in the list, not played. */
   go(at) {
@@ -639,6 +640,8 @@ if (!local && !guest) { // your own server also keeps games you put in by hand
   own.record.log = (ev, data) => (ev === 'begin' ? record.begin('mistake', data) : record.add(ev, data))
   Object.assign(modes, own)
 }
+const GROUPS = { learn: ['learn', 'lines', 'traps'], puzzles: ['mates', 'mistakes'], play: ['play', 'friends'], games: ['record', 'history'] }
+const groupOf = (name) => Object.keys(GROUPS).find((g) => GROUPS[g].includes(name))
 /** Whose pieces can be moved now: yours, or in the recorder those of the side to move. */
 const mover = () => (mode().both ? S.pos.side : S.me)
 
@@ -726,19 +729,34 @@ function drawBoard(focus) {
     nodes.push(label(rank))
   }
   $('board').replaceChildren(...nodes)
+  slide()
   $('board').ariaBusy = String(S.busy)
   if (focus) $('board').querySelector(`[data-at="${focus}"]`)?.focus({ preventScroll: true })
+}
+/** The last move slides to its square once, so that you see what moved. */
+function slide() {
+  const at = (sq) => $('board').querySelector(`[data-at="${sq}"]`), to = S.slide && at(S.last.slice(2, 4)), piece = to?.firstChild
+  S.slide = false
+  if (!piece || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const from = at(S.last.slice(0, 2)) // none for a drop
+  const a = from?.getBoundingClientRect(), b = to.getBoundingClientRect()
+  piece.animate(from ? [{ translate: `${a.x - b.x}px ${a.y - b.y}px` }, { translate: '0 0' }] : [{ scale: 1.5, opacity: 0.3 }, { scale: 1, opacity: 1 }], { duration: 170, easing: 'ease-out' })
 }
 function drawHand(id, side) {
   const box = $(id), me = side === S.me, moves = side === mover(), entries = Object.entries(S.pos.hand[side])
   box.hidden = prefs.mode === 'learn'
-  box.replaceChildren(document.createTextNode(`${me ? 'Your' : "Opponent's"} hand${entries.length ? '' : ': empty'}`), ...entries.map(([p, n]) => {
+  const label = document.createElement('span')
+  label.className = 'whose'
+  label.textContent = `${me ? 'Your' : "Opponent's"} hand${entries.length ? '' : ': empty'}`
+  box.classList.toggle('full', entries.length > 0)
+  box.replaceChildren(label, ...entries.map(([p, n]) => {
     const b = document.createElement('button')
     b.type = 'button'; b.disabled = !moves; b.ariaLabel = `${n} ${NAMES[p]} in hand`
     if (moves) b.ariaPressed = String(S.selected === p + '*' || S.hint === p + '*')
     const piece = pieceNode(side === 'b' ? p : p.toLowerCase())
     piece.classList.remove('them')
-    b.append(piece, `×${n}`)
+    b.append(piece)
+    if (n > 1) { const c = document.createElement('small'); c.textContent = n; b.append(c) }
     b.onclick = () => press(p + '*')
     return b
   }))
@@ -746,13 +764,18 @@ function drawHand(id, side) {
 function setText(node, text) { if (node.textContent !== text) node.textContent = text }
 function draw(focus) {
   const m = mode(), name = prefs.mode, drill = ['lines', 'traps', 'mates', 'mistakes'].includes(name), rec = name === 'record' ? modes.record : null
-  for (const b of document.querySelectorAll('[data-mode]')) b.ariaPressed = String(b.dataset.mode === name)
+  const group = groupOf(name), inside = [...document.querySelectorAll('[data-mode]')].filter((b) => GROUPS[group].includes(b.dataset.mode))
+  for (const b of document.querySelectorAll('[data-group]')) b.ariaPressed = String(b.dataset.group === group)
+  for (const b of document.querySelectorAll('[data-mode]')) { b.ariaPressed = String(b.dataset.mode === name); b.hidden = !inside.includes(b) || inside.length < 2 }
+  document.body.classList.toggle('no-board', (name === 'history' && !history.chosen) || (name === 'friends' && !friends.game && !guest) || (name === 'mistakes' && !m.puzzle))
+  document.body.dataset.screen = name
   for (const box of document.querySelectorAll('[data-for]')) box.hidden = !box.dataset.for.split(' ').includes(name)
   drawBoard(focus)
   drawHand('hand-top', S.me === 'b' ? 'w' : 'b')
   drawHand('hand-bottom', S.me)
   setText($('title'), m.title())
   setText($('status'), m.status())
+  $('status').classList.toggle('good', drill && S.over && name !== 'mistakes' ? mate.result !== 'shown' || name !== 'mates' : name === 'mistakes' && Boolean(m.found))
   $('advice').hidden = !S.note; setText($('advice'), S.note)
   // Before the end of a lesson: hint, answer, skip. After it: the next one, or this one again.
   $('next').hidden = !drill || !S.over || (name === 'mistakes' && !m.puzzle)
@@ -760,19 +783,26 @@ function draw(focus) {
   $('hint').disabled = $('answer').disabled = S.busy
   $('undo').hidden = !m.undo; setText($('undo'), rec ? 'Undo' : 'Take back'); $('undo').disabled = !m.canUndo?.()
   $('new').hidden = (!drill && !m.undo) || Boolean(rec) || (name === 'mistakes' && !m.puzzle)
-  $('copy').hidden = name !== 'play'
+  $('copy').hidden = name !== 'play'; setText($('new'), name === 'play' ? 'New game' : 'Restart')
   $('resign').hidden = name !== 'friends' || S.over || !friends.game?.moves.length
   const replay = name === 'history' && history.chosen
-  $('back').hidden = $('forward').hidden = !replay && !rec
-  for (const id of ['analyse', 'cut', 'remove-game', 'record-new']) if ($(id)) $(id).hidden = !rec
+  $('walk').hidden = !replay && !(rec && (rec.game.moves.length || rec.at))
+  for (const id of ['analyse', 'train', 'cut', 'remove-game', 'record-new', 'graph']) if ($(id)) $(id).hidden = !rec
   if (rec) {
     const g = rec.game, n = g.moves.length
     $('back').disabled = S.busy || rec.at === 0; $('forward').disabled = S.busy || rec.at >= n
-    $('analyse').disabled = !n || g.busy || Boolean(g.analysis); $('cut').disabled = S.busy || rec.at >= n
-    $('remove-game').disabled = $('record-new').disabled = !n && !g.id
+    // Only what makes sense now.
+    $('analyse').hidden = n < 2 || Boolean(g.analysis); $('analyse').disabled = Boolean(g.busy); setText($('analyse'), g.busy ? 'Analysing…' : 'Analyse my game')
+    $('train').hidden = !g.analysis?.mistakes.length
+    $('undo').hidden = !rec.canUndo()
+    $('cut').hidden = rec.at >= n; $('cut').disabled = S.busy
+    $('remove-game').hidden = $('record-new').hidden = !n && !g.id
+    rec.graph($('graph'))
     for (const [id, value] of [['rec-opponent', g.opponent], ['rec-side', g.side], ['rec-result', g.result], ['rec-date', g.date]]) if ($(id) !== document.activeElement) $(id).value = value
   }
   if (replay) { $('back').disabled = history.at === 0; $('forward').disabled = history.at >= history.chosen.moves.length }
+  $('first').disabled = $('back').disabled; $('last').disabled = $('forward').disabled
+  $('friend-new').classList.toggle('primary', !friends.game || S.over)
   const g = name === 'friends' && !S.over ? friends.game : null, invite = g?.token ? `${location.origin}/g/${g.token}` : g?.public && !g.guest ? pub.link(SITE, g) : ''
   $('invite').hidden = !invite
   if (invite) { $('link').value = invite; $('reach').textContent = g.public ? PUBLIC : TAILNET }
@@ -796,6 +826,8 @@ function draw(focus) {
   } else if (m.source) setText(source, m.source())
   const list = m.list()
   $('list-title').hidden = !list.length; setText($('list-title'), m.listTitle)
+  const compact = ['record', 'history', 'friends', 'mates'].includes(name) && name + list.length !== 'history0'
+  $('steps').classList.toggle('compact', compact)
   $('steps').replaceChildren(...list.map((s, i) => {
     const li = document.createElement('li')
     li.className = `${s.next ? 'next' : s.done ? 'done' : ''}${s.them ? ' theirs' : ''}${s.wrong ? ' wrong' : ''}`
@@ -807,6 +839,9 @@ function draw(focus) {
     li.append(mark, move, why)
     return li
   }))
+  // In a long game, keep the move on the board in sight, without moving the page.
+  const now = compact && $('steps').querySelector('.next')
+  if (now) { const box = $('steps'), y = now.offsetTop - box.offsetTop; if (y < box.scrollTop || y + now.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = y - box.clientHeight / 2 }
   drawRows(m.rows?.() || [])
 }
 const TAILNET = 'Whoever has this link plays the other side. It opens only this game, on a device that can reach this Mac over Tailscale.'
@@ -831,15 +866,16 @@ function nextLesson() {
   if (m.items) { prefs[m.pick] = m.items[(m.items.indexOf(m.lesson) + 1) % m.items.length].id; save() }
   m.begin()
 }
-for (const b of document.querySelectorAll('[data-mode]')) {
-  b.onclick = () => {
-    if (b.dataset.mode === prefs.mode) return
-    friends.close()
-    prefs.mode = b.dataset.mode; save()
-    document.title = 'Ahiru trainer'
-    enter()
-  }
+function openMode(name) {
+  if (name === prefs.mode) return
+  friends.close()
+  prefs.mode = name; prefs.last = { ...prefs.last, [groupOf(name)]: name }; save()
+  document.title = 'Ahiru trainer'
+  enter()
 }
+for (const b of document.querySelectorAll('[data-mode]')) b.onclick = () => openMode(b.dataset.mode)
+// A section opens where you left it.
+for (const b of document.querySelectorAll('[data-group]')) b.onclick = () => { const g = b.dataset.group, last = prefs.last[g]; if (g !== groupOf(prefs.mode)) openMode(modes[last] ? last : GROUPS[g].find((name) => modes[name])) }
 const enter = () => (prefs.mode === 'play' ? play.begin(prefs.moves) : mode().begin()) // back to the game in progress
 $('next').onclick = $('skip').onclick = nextLesson
 $('hint').onclick = hint
@@ -849,9 +885,18 @@ $('undo').onclick = () => mode().undo()
 const steps_ = (by) => () => { const m = prefs.mode === 'record' ? modes.record : history; return m.go(m.at + by) }
 $('back').onclick = steps_(-1)
 $('forward').onclick = steps_(1)
+$('first').onclick = steps_(-1e4)
+$('last').onclick = steps_(1e4)
+// Arrow keys step through a game; Escape lets go of a piece.
+addEventListener('keydown', (e) => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest('input, select, dialog')) return
+  const id = { ArrowLeft: 'back', ArrowRight: 'forward', Home: 'first', End: 'last' }[e.key]
+  if (id && !$('walk').hidden) { e.preventDefault(); if (!$(id).disabled) $(id).click() } else if (e.key === 'Escape' && S.selected) { S.selected = ''; draw() }
+})
 if (modes.record) {
   const own = modes.record
   $('analyse').onclick = () => own.analyse()
+  $('train').onclick = () => { modes.mistakes.only = own.game.id; openMode('mistakes') }
   $('cut').onclick = () => own.cut()
   $('remove-game').onclick = () => own.remove()
   $('record-new').onclick = () => own.fresh()
@@ -864,6 +909,10 @@ $('share').onclick = async (e) => {
   const button = e.currentTarget
   try { await navigator.clipboard.writeText($('link').value); button.textContent = 'Copied' } catch { $('link').select(); button.textContent = 'Copy it by hand' }
   setTimeout(() => { button.textContent = 'Copy link' }, 1500)
+}
+if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+  $('send').hidden = false
+  $('send').onclick = () => navigator.share({ title: 'A game of shogi', url: $('link').value }).catch(() => {}) // closed without sending
 }
 $('lesson').onchange = (e) => { prefs[mode().pick] = e.target.value; save(); mode().begin() }
 $('length').onchange = (e) => { prefs.length = Number(e.target.value); save(); mate.queue = []; mate.begin() }
