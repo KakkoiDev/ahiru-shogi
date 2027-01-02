@@ -817,9 +817,11 @@ function draw(focus) {
   const m = mode(), name = prefs.mode, drill = ['lines', 'traps', 'mates', 'mistakes'].includes(name), rec = name === 'record' ? modes.record : null
   const group = groupOf(name), inside = [...document.querySelectorAll('[data-mode]')].filter((b) => GROUPS[group].includes(b.dataset.mode))
   for (const b of document.querySelectorAll('[data-group]')) b.ariaPressed = String(b.dataset.group === group)
-  for (const b of document.querySelectorAll('[data-mode]')) { b.ariaPressed = String(b.dataset.mode === name); b.hidden = !inside.includes(b) || inside.length < 2 }
+  for (const b of document.querySelectorAll('[data-mode]')) { b.ariaPressed = String(b.dataset.mode === name); b.hidden = !inside.includes(b) }
+  document.querySelector('.sub').classList.toggle('lone', inside.length < 2)
   document.body.classList.toggle('no-board', (name === 'history' && !history.chosen) || (name === 'friends' && !friends.game && !guest) || (name === 'mistakes' && !m.puzzle))
   document.body.dataset.screen = name
+  placeControls()
   for (const box of document.querySelectorAll('[data-for]')) box.hidden = !box.dataset.for.split(' ').includes(name)
   drawBoard(focus)
   drawHand('hand-top', S.me === 'b' ? 'w' : 'b')
@@ -916,6 +918,27 @@ function drawRows(rows) {
   box.children[at]?.focus({ preventScroll: true })
 }
 
+// --- on a phone: the settings of a board screen are in a sheet, so that the board and its buttons fill the screen
+
+const SHEET = ['learn', 'lines', 'traps', 'mates', 'flash', 'follow', 'blind', 'play']
+const small = matchMedia('(max-width: 600px), (min-width: 601px) and (max-width: 960px) and (max-height: 500px)')
+const controls = document.querySelector('.controls'), sheet = $('options')
+function placeControls() {
+  const inSheet = small.matches && !guest && SHEET.includes(prefs.mode)
+  $('gear').hidden = !inSheet
+  if (inSheet !== sheet.contains(controls)) { if (inSheet) sheet.append(controls); else { sheet.close(); $('list-title').before(controls) } }
+}
+const openSheet = () => { if (!$('gear').hidden) sheet.showModal() }
+small.addEventListener('change', () => draw())
+$('gear').onclick = openSheet
+$('title').onclick = () => { if (mode().items) openSheet() } // the name of the lesson; the button does the same
+$('options-done').onclick = () => sheet.close()
+sheet.addEventListener('change', (e) => { if (e.target.matches('select')) sheet.close() }) // show what it did
+for (const box of document.querySelectorAll('dialog')) box.addEventListener('click', (e) => { // beside it: close without an answer
+  const r = box.getBoundingClientRect()
+  if (e.target === box && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) box.close()
+})
+
 // --- controls
 
 function nextLesson() {
@@ -928,6 +951,7 @@ function openMode(name) {
   friends.close()
   prefs.mode = name; prefs.last = { ...prefs.last, [groupOf(name)]: name }; save()
   document.title = 'Ahiru trainer'
+  scrollTo(0, 0)
   enter()
 }
 for (const b of document.querySelectorAll('[data-mode]')) b.onclick = () => openMode(b.dataset.mode)

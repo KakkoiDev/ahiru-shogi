@@ -49,7 +49,6 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--panel);c
 input:not([type]),input[type=date]{flex:1 1 160px;min-width:0;min-height:44px;font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit}
 .rows{display:grid;gap:6px;margin-top:16px}.rows:empty{display:none}.rows button{display:grid;grid-template-columns:1fr auto;gap:0 12px;text-align:left;width:100%}.rows button[aria-current]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}.rows small{color:var(--soft)}.rows small:last-child{grid-column:1/-1}
 .steps .wrong,.steps .wrong b{color:var(--warn)}
-@media (max-width:480px){.top,main{padding-left:10px;padding-right:10px}.seg{display:grid;grid-template-columns:repeat(4,1fr);width:100%;gap:4px}.seg button,.seg button:first-child,.seg button:last-child,.seg button+button{border:1px solid var(--line);border-radius:8px;padding:6px 2px}.seg button[aria-pressed=true]{border-color:var(--accent)!important}}
 .steps b button{min-height:30px;padding:2px 8px;font-weight:600}.controls input:not([type]),.controls input[type=date]{max-width:180px}#link-state:empty{display:none}#link-state{margin:0 0 10px}
 @media (max-width:480px){.steps b button{min-height:40px}}
 
@@ -90,11 +89,6 @@ main{grid-template-columns:minmax(0,1fr);grid-template-rows:none;gap:0}.task,.ta
 .task{max-width:600px;width:100%;margin:auto}.table{max-width:min(600px,max(330px,(100dvh - 290px)*.91))}.side{max-width:600px;width:100%;margin:4px auto 0}
 .no-board .table{display:none}.title{margin:0;font-size:14px}.status{font-size:17px;line-height:1.35;margin:0 0 4px;min-height:46px}.hand{min-height:48px}
 .top{grid-template-columns:1fr;gap:6px;padding-bottom:6px}.top .seg{justify-self:stretch}.seg button{flex:1;min-width:0}.sub{justify-content:flex-start;gap:0}}
-@media (max-width:480px){.top{padding-top:8px}h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.guest h1{position:static;width:auto;height:auto;clip-path:none;font-size:17px}
-.seg{display:flex;gap:0}.seg button,.seg button:first-child,.seg button:last-child,.seg button+button{border:1px solid var(--line);border-radius:0;padding:6px 2px}.seg button+button{border-left:0}.seg button:first-child{border-radius:8px 0 0 8px}.seg button:last-child{border-radius:0 8px 8px 0}
-.sub button{flex:1;padding:6px 4px;font-size:15px}.hand.full .whose{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-#next{flex:1 1 100%}.buttons>button{flex:1 1 auto;padding:6px 10px}}
-@media (max-width:480px) and (max-height:700px){.hand{min-height:44px}.hand button{min-height:40px}}
 
 .update{display:flex;gap:12px;align-items:center;justify-content:center;max-width:1080px;margin:8px auto}
 .install{margin-top:18px}.install p{margin:0;font-size:14px;color:var(--soft)}
@@ -113,5 +107,75 @@ main{grid-template-columns:minmax(0,1fr);grid-template-rows:none;gap:0}.task,.ta
 #own-buttons{margin-bottom:8px}
 @media (min-width:861px){[data-screen=flash] main,[data-screen=follow] main{grid-template-columns:minmax(0,calc(min(600px,max(330px,(100dvh - 300px)*.91)))) minmax(0,1fr)}}
 @media (max-width:860px){[data-screen=flash] .table,[data-screen=follow] .table{max-width:min(600px,max(300px,(100dvh - 375px)*.91))}#own-buttons .primary{flex:1 1 100%}}
-@media (max-width:480px){.palette{grid-template-columns:repeat(8,1fr) 38px;gap:3px}.seg button{font-size:15px}}
 .mac p{font-size:14px;color:var(--soft);margin:4px 0 8px}.mac #mac-state:empty{display:none}
+
+/* Touch: no zoom on a double tap, no grey flash; the pressed thing answers at once. */
+button,select,summary,label{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.board,.hand,.palette,.seg,.sub,.actions{-webkit-user-select:none;user-select:none}
+button:active:not(:disabled){filter:brightness(.92)}.sq:active{background:#ffffff55}
+.seg svg,.gear{display:none}.seg svg,.gear svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.sub.lone{display:none}.sheet-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}.sheet-top h2{margin:0;font-size:18px}
+.task .advice{margin:4px 0 12px}
+
+/* Phones, both ways up (the same query is in app.js): sections under the thumb, the board as large as the screen lets it, its buttons always in reach. */
+@media (max-width:600px),(min-width:601px) and (max-width:960px) and (max-height:500px){
+h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.guest h1{position:static;width:auto;height:auto;clip-path:none;font-size:17px}
+.seg{position:fixed;z-index:10;display:flex;background:var(--panel)}
+.top .seg button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:0;min-height:0;padding:4px 0;border:0;border-radius:0;background:none;color:var(--soft);font-size:12px;line-height:1.2}
+.top .seg button[aria-pressed=true]{color:var(--accent);font-weight:700}.seg svg{display:block}.seg button :is(path,circle){vector-effect:non-scaling-stroke}
+.sub,.sub.lone{display:flex;flex-wrap:nowrap;justify-content:flex-start;gap:0;min-width:0}.sub button{flex:0 1 auto;padding:6px 11px;font-size:15px;white-space:nowrap}
+.gear:not([hidden]){display:grid;place-items:center;width:44px;padding:0;border:0;background:none;color:var(--soft)}
+.side .actions{z-index:5;display:grid;gap:6px;background:var(--bg)}.actions:not(:has(.buttons>:not([hidden]),.steps-nav:not([hidden]))){display:none!important}
+.actions>*{margin:0!important}.buttons>button{flex:1 1 auto;padding:6px 8px}.actions .primary{flex:3 1 auto!important}.steps-nav button{min-height:42px}
+.title{font-size:13px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.status{font-size:16px;line-height:21px;min-height:0;margin:0}
+[data-screen=lines] .title,[data-screen=traps] .title{cursor:pointer}[data-screen=lines] .title::after,[data-screen=traps] .title::after{content:" ▾"}
+.task:has(.advice:not([hidden])) .status{display:none}.task .advice{margin:2px 0 0;padding:5px 10px;font-size:15px;line-height:20px}
+body:not(.no-board):not([data-screen=learn]) :is(.side>details,.install,#where-kept){display:none}
+.source a{padding:10px 0}#where-kept a{display:inline-block}[data-screen=friends] .controls{grid-template-columns:1fr}
+.palette button{min-height:38px}
+dialog{width:100%;max-width:600px;margin:auto auto 0;border:0;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));max-height:85dvh;overflow-y:auto}dialog .buttons button{min-height:50px;flex:1 1 40%}dialog .controls{margin:0}
+dialog .controls select{min-height:48px}
+}
+@media (prefers-reduced-motion:no-preference){@media (max-width:600px){dialog[open]{animation:rise .18s ease-out}}}@keyframes rise{from{transform:translateY(40%);opacity:.4}}
+
+@media (max-width:600px){
+body{--tabs:calc(54px + env(safe-area-inset-bottom));--hands:84px;--buttons:57px;--say:62px;--more:0px;padding-bottom:var(--tabs)}
+.guest{--tabs:env(safe-area-inset-bottom)}
+.seg{left:0;right:0;bottom:0;height:var(--tabs);padding-bottom:env(safe-area-inset-bottom);border-top:1px solid var(--line)}
+.top{display:flex;justify-content:space-between;gap:0;padding:env(safe-area-inset-top) 4px 0 0}.guest .top{padding:8px 10px}
+main{display:flex;flex-direction:column;padding:4px 10px 20px;max-width:600px}body[data-screen] .side{display:contents}
+.task{min-height:var(--say);margin:0}.status{min-height:0}
+body[data-screen] .table{max-width:min(100%,max(290px,(100svh - 52px - var(--say) - var(--hands) - var(--buttons) - var(--more) - var(--tabs) - env(safe-area-inset-top))*.909))}
+.hand,body .hand{min-height:42px;padding:1px 0}.hand button{min-height:40px;min-width:40px}.hand.full .whose{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.side .actions{position:sticky;bottom:var(--tabs);margin:0 -10px;padding:6px 10px}
+[data-screen=learn]{--hands:0px}[data-screen=lines],[data-screen=traps]{--say:84px}[data-screen=record]{--more:48px}[data-screen=flash],[data-screen=follow]{--more:84px}
+.palette{grid-template-columns:repeat(8,1fr) 40px;gap:3px;width:calc(100vw - 20px);max-width:580px;position:relative;left:50%;transform:translateX(-50%)}
+}
+/* Short of height: what was captured stands beside the board. */
+@media (min-width:350px) and (max-width:600px) and (max-height:600px){
+body[data-screen]:not([data-screen=learn],.no-board) .table{display:grid;grid-template-columns:40px minmax(0,1fr) 40px;gap:0 3px;width:calc(100% + 12px);margin:0 -6px;align-self:center;max-width:calc(86px + max(250px,(100svh - 52px - var(--say) - var(--buttons) - var(--more) - var(--tabs) - env(safe-area-inset-top))*.909))}
+body[data-screen]:not([data-screen=learn],.no-board) .hand{flex-direction:column;min-height:0;padding:0;gap:3px}body[data-screen]:not([data-screen=learn],.no-board) #hand-bottom{justify-content:flex-end}body[data-screen]:not([data-screen=learn],.no-board) .hand button{flex:0 1 40px;min-height:0;width:40px}body[data-screen]:not([data-screen=learn],.no-board) .hand .piece{width:28px;height:31px}
+body[data-screen]:not([data-screen=learn],.no-board) .whose{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}body[data-screen]:not([data-screen=learn],.no-board) .palette{grid-column:1/-1}
+}
+@media (min-width:350px) and (max-width:600px) and (min-height:601px) and (max-height:740px){
+body:is([data-screen=flash],[data-screen=follow],[data-screen=record]) .table{display:grid;grid-template-columns:40px minmax(0,1fr) 40px;gap:0 3px;width:calc(100% + 12px);margin:0 -6px;align-self:center;max-width:calc(86px + max(250px,(100svh - 52px - var(--say) - var(--buttons) - var(--more) - var(--tabs) - env(safe-area-inset-top))*.909))}
+body:is([data-screen=flash],[data-screen=follow],[data-screen=record]) .hand{flex-direction:column;min-height:0;padding:0;gap:3px}body:is([data-screen=flash],[data-screen=follow],[data-screen=record]) #hand-bottom{justify-content:flex-end}body:is([data-screen=flash],[data-screen=follow],[data-screen=record]) .hand button{flex:0 1 40px;min-height:0;width:40px}body:is([data-screen=flash],[data-screen=follow],[data-screen=record]) .hand .piece{width:28px;height:31px}
+body:is([data-screen=flash],[data-screen=follow],[data-screen=record]) .whose{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}body:is([data-screen=flash],[data-screen=follow],[data-screen=record]) .palette{grid-column:1/-1}
+}
+
+@media (min-width:601px) and (max-width:960px) and (max-height:500px){
+body{--high:calc(100svh - 10px);display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto auto 1fr;column-gap:14px;min-height:100svh;padding:5px calc(10px + env(safe-area-inset-right)) 5px calc(74px + env(safe-area-inset-left))}
+.guest{padding-left:calc(10px + env(safe-area-inset-left))}
+.seg{flex-direction:column;left:0;top:0;bottom:0;width:calc(64px + env(safe-area-inset-left));padding-left:env(safe-area-inset-left);border-right:1px solid var(--line)}
+.top,main{display:contents}.sub,.gear,.guest h1,.task,.side,body>.advice{grid-column:2}.sub,.gear{grid-row:1}.seg{padding-bottom:46px}.gear:not([hidden]){position:fixed;z-index:11;left:env(safe-area-inset-left);bottom:0;width:64px;height:46px;min-height:0}.guest h1{grid-row:1}
+.task{grid-row:2;min-height:62px;margin:0;max-width:none}body[data-screen] .side{grid-row:3;margin:0;max-width:none}body>.advice{grid-row:4;margin:8px 0}
+body[data-screen] .table{grid-column:1;grid-row:1/5;position:sticky;top:5px;align-self:start;max-width:none;width:auto;margin:0;display:grid;grid-template-columns:42px auto 42px auto;gap:0 4px}
+body.no-board[data-screen] .table{display:none}
+.board{width:calc(var(--high)*.909);height:var(--high)}
+.hand,body .hand{flex-direction:column;min-height:0;max-height:var(--high);padding:0;gap:3px}#hand-bottom{justify-content:flex-end}.hand button{flex:0 1 42px;min-height:0;min-width:42px;width:42px}.hand .piece{width:28px;height:31px}
+.whose{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}[data-screen=learn] .table{grid-template-columns:auto!important}
+.palette{grid-template-columns:repeat(2,38px);grid-template-rows:repeat(8,1fr) 1fr;grid-auto-flow:column;gap:3px;padding:0;height:var(--high)}.palette button{min-height:0}.palette .piece{width:27px;height:30px}.palette .flip{grid-column:1/3;grid-row:9}
+.side .actions{margin:6px 0 0}
+body:is([data-screen=flash],[data-screen=follow]){--high:min(100svh - 10px,(100vw - 445px)*1.1)}
+@media (max-width:760px){.sub button{padding:6px;font-size:14px}}
+}

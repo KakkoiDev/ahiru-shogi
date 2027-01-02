@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="en" data-site="https://kakkoidev.github.io/ahiru-shogi/">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Ahiru trainer</title>
-<meta name="theme-color" content="#2f6f6a">
+<meta name="theme-color" content="#eef2f0" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#141a19" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icon-apple.png">
@@ -15,11 +15,11 @@
 <header class="top">
   <h1><span lang="ja">アヒル戦法</span> Ahiru trainer</h1>
   <nav class="seg" aria-label="Sections">
-    <button type="button" data-group="learn">Learn</button>
-    <button type="button" data-group="puzzles">Puzzles</button>
-    <button type="button" data-group="memory">Memory</button>
-    <button type="button" data-group="play">Play</button>
-    <button type="button" data-group="games">Games</button>
+    <button type="button" data-group="learn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-1.6-5-2-9-2v14c4 0 7 .4 9 2 2-1.6 5-2 9-2V4c-4 0-7 .4-9 2zM12 6v14"/></svg>Learn</button>
+    <button type="button" data-group="puzzles"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>Puzzles</button>
+    <button type="button" data-group="memory"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12c3-5 6-7 10-7s7 2 10 7c-3 5-6 7-10 7s-7-2-10-7zM4 21 20 3"/></svg>Memory</button>
+    <button type="button" data-group="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 18 6l2.5 15.5h-17L6 6zM12 9v6M9 12h6"/></svg>Play</button>
+    <button type="button" data-group="games"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h13M8 12h13M8 19h13M3 5h.01M3 12h.01M3 19h.01"/></svg>Games</button>
   </nav>
   <nav class="sub" aria-label="In this section">
     <button type="button" data-mode="learn">Order</button>
@@ -35,6 +35,7 @@
     <button type="button" data-mode="record" data-server>Record a game</button>
     <button type="button" data-mode="history">History</button>
   </nav>
+  <button type="button" id="gear" class="gear" aria-haspopup="dialog" aria-label="Options" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h10M19 7h2M3 17h2M11 17h10"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></button>
 </header>
 <p id="broken" class="advice broken" hidden>The engine cannot run in this browser. Update it, or leave private browsing, and load the page again.</p>
 <p id="update" class="advice update" hidden>A new version is ready. <button type="button" id="update-now">Update</button></p>
@@ -42,6 +43,7 @@
   <section class="task">
     <p id="title" class="title"></p>
     <p id="status" class="status" role="status"></p>
+    <div id="advice" class="advice" role="status" hidden></div>
   </section>
   <section class="table" aria-label="Board">
     <div class="hand" id="hand-top"></div>
@@ -50,7 +52,7 @@
     <div id="palette" class="palette" role="group" aria-label="Pieces to place" hidden></div>
   </section>
   <section class="side">
-    <div id="advice" class="advice" hidden></div>
+    <div class="actions">
     <div class="steps-nav" id="walk" role="group" aria-label="Step through the game" hidden>
       <button type="button" id="first" aria-label="To the start">⏮&#xFE0E;</button>
       <button type="button" id="back" aria-label="One move back">◀&#xFE0E;</button>
@@ -71,6 +73,7 @@
       <button type="button" id="train" class="primary" data-server hidden>Train my mistakes</button>
       <button type="button" id="cut" data-server hidden>Remove later moves</button>
       <button type="button" id="record-new" data-server hidden>New game</button>
+    </div>
     </div>
     <figure id="graph" class="graph" data-server hidden><figcaption>Who was ahead: above the line, you</figcaption></figure>
     <p id="link-state" class="source"></p>
@@ -133,6 +136,9 @@
     </details>
   </section>
 </main>
+<dialog id="options" aria-labelledby="options-title">
+  <div class="sheet-top"><h2 id="options-title">Options</h2><button type="button" id="options-done">Done</button></div>
+</dialog>
 <dialog id="sure" aria-labelledby="sure-title">
   <h2 id="sure-title">Resign this game?</h2>
   <div class="buttons"><button type="button" value="yes" class="primary">Resign</button><button type="button" value="">Keep playing</button></div>

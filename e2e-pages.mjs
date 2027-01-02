@@ -41,6 +41,13 @@ async function open(c, url = SITE) {
 }
 const status = (page, want) => page.waitForFunction((w) => new RegExp(w).test(document.getElementById('status').textContent), want.source, { timeout: 60000 })
 /** Opens a screen: its section first, then the screen, when the section has more than one. */
+/** Chooses a setting; on a phone it is in the options sheet, which closes by itself. */
+const set = async (page, id, value) => {
+  const sheet = await page.locator('#gear').isVisible()
+  if (sheet) await page.click('#gear')
+  await page.selectOption(id, value)
+  if (sheet) assert.equal(await page.locator('#options').isVisible(), false, 'the sheet closes')
+}
 const tab = async (page, name) => {
   const group = { learn: 'learn', lines: 'learn', traps: 'learn', mates: 'puzzles', mistakes: 'puzzles', flash: 'memory', follow: 'memory', blind: 'memory', play: 'play', friends: 'play', record: 'games', history: 'games' }[name]
   await page.click(`[data-group=${group}]`)
@@ -93,7 +100,7 @@ async function trains() {
 async function memory() {
   const c = await context({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true }), page = await open(c), own = (t) => page.click(`#own-buttons button:text-is("${t}")`)
   await tab(page, 'flash'); await own('Show the position'); await status(page, /^Put back/); await page.click('#palette button'); await page.click('[data-at="5e"]'); await own('Check'); await status(page, /^(All right|\d of 1 piece right)/)
-  await tab(page, 'follow'); await page.selectOption('#mem-voice', 'off'); await status(page, /Learn this position/); await own('Hide it and listen'); await status(page, /^Build the position/)
+  await tab(page, 'follow'); await set(page, '#mem-voice', 'off'); await status(page, /Learn this position/); await own('Hide it and listen'); await status(page, /^Build the position/)
   await tab(page, 'blind'); await status(page, /Learn the position/); await page.waitForFunction(() => document.querySelectorAll('.sq .piece').length); await own('Hide the pieces'); await own('Answer'); await status(page, /That was the mate/)
   const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth); assert.ok(wide <= 0, `${wide}px too wide`)
   await c.close()

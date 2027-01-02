@@ -26,6 +26,13 @@ async function open(options, link) {
   return page
 }
 /** Opens a screen: its section first, then the screen, when the section has more than one. */
+/** Chooses a setting; on a phone it is in the options sheet, which closes by itself. */
+const set = async (page, id, value) => {
+  const sheet = await page.locator('#gear').isVisible()
+  if (sheet) await page.click('#gear')
+  await page.selectOption(id, value)
+  if (sheet) assert.equal(await page.locator('#options').isVisible(), false, 'the sheet closes')
+}
 const tab = async (page, name) => {
   const group = { learn: 'learn', lines: 'learn', traps: 'learn', mates: 'puzzles', mistakes: 'puzzles', flash: 'memory', follow: 'memory', blind: 'memory', play: 'play', friends: 'play', record: 'games', history: 'games' }[name]
   await page.click(`[data-group=${group}]`)
@@ -49,7 +56,7 @@ const done = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('ahir
 
 async function learn(side, options, name) {
   const page = await open(options)
-  await page.selectOption('#side', side)
+  await set(page, '#side', side)
   await shot(page, `${name}-start`)
   await play(page, side === 'sente' ? '7g7f' : '3c3d')
   assert.match(await page.locator('#advice').textContent(), /Not yet/)
@@ -68,7 +75,7 @@ async function learn(side, options, name) {
 async function game(side, options, name) {
   const page = await open(options)
   await tab(page, 'play')
-  await page.selectOption('#side', side)
+  await set(page, '#side', side)
   const ready = () => page.waitForFunction(() => /^(Your move|You are in check)|win|wins|draw/.test(document.getElementById('status').textContent))
   for (let i = 0; i < 4; i++) {
     await ready()
@@ -92,7 +99,7 @@ async function allLines(options, name) {
   const page = await open(options)
   await tab(page, 'lines')
   for (const line of lines) {
-    await page.selectOption('#lesson', line.id)
+    await set(page, '#lesson', line.id)
     await idle(page)
     if (line === lines[0]) {
       await act(page, '9g9f')
@@ -118,7 +125,7 @@ async function allTraps(options, name) {
   const page = await open(options)
   await tab(page, 'traps')
   for (const trap of traps) {
-    await page.selectOption('#lesson', trap.id)
+    await set(page, '#lesson', trap.id)
     await idle(page)
     await page.waitForFunction((ask) => document.getElementById('status').textContent === ask, trap.ask)
     await act(page, trap.mistake); await idle(page)
@@ -139,7 +146,7 @@ async function mates(length, options, name) {
   page.on('request', (r) => { if (r.url().endsWith('/api/mate')) asked = r.postDataJSON() })
   const rest = (q) => page.evaluate((body) => fetch('api/mate/line', { method: 'POST', body: JSON.stringify(body) }).then((r) => r.json()), q)
   await tab(page, 'mates'); await idle(page)
-  await page.selectOption('#length', String(length)); await idle(page)
+  await set(page, '#length', String(length)); await idle(page)
   await shot(page, `${name}-mate`)
   // The question, the whole board and the first buttons are on the screen together.
   await page.evaluate(() => scrollTo(0, 0))
@@ -221,7 +228,7 @@ async function withAFriend() {
 async function keeps(options, name) {
   const page = await open(options)
   await play(page, '2g2f'); await play(page, '7g7f')
-  await tab(page, 'traps'); await page.selectOption('#lesson', traps[0].id)
+  await tab(page, 'traps'); await set(page, '#lesson', traps[0].id)
   await page.waitForFunction((ask) => document.getElementById('status').textContent === ask, traps[0].ask); await idle(page)
   await act(page, traps[0].mistake); await idle(page); await act(page, traps[0].good[0]); await over(page)
   await page.waitForFunction((id) => JSON.parse(localStorage.getItem('ahiru-trainer')).done[`trap:${id}`], traps[0].id)
@@ -314,6 +321,29 @@ async function recorder(options, name) {
   await kept((g) => g.length === 2 && g.some((x) => x.moves.join() === '7g7f,3c3d'))
   await page.context().close()
 }
+/** On every phone, either way up, a screen shows the question, the whole board and all its buttons at once, above the sections. */
+async function handy(width, height) {
+  const page = await open({ viewport: { width, height }, hasTouch: true, isMobile: true })
+  for (const name of ['learn', 'lines', 'traps', 'mates', 'flash', 'follow', 'blind', 'play', 'record']) {
+    await tab(page, name); await idle(page); await page.waitForFunction(() => document.querySelector('.sq') && !/Loading/.test(document.getElementById('status').textContent))
+    const where = `${name} at ${width}x${height}`
+    const bad = await page.evaluate(() => {
+      const box = (e) => e.getBoundingClientRect(), seen = (e) => e.offsetParent !== null, tabs = box(document.querySelector('.seg')), up = innerHeight > innerWidth
+      const parts = [...document.querySelectorAll('#status, #board, .hand, .palette, .actions button, .sub button')].filter(seen)
+      const over = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1
+      const out = parts.filter((e) => box(e).top < 0 || box(e).left < -1 || box(e).right > innerWidth + 1 || box(e).bottom > (up ? tabs.top : innerHeight) + 1)
+      const hit = parts.filter((e) => e.closest('.actions, .sub')).filter((e) => parts.some((o) => o !== e && !o.contains(e) && over(box(e), box(o))))
+      return [...out.map((e) => `${e.id || e.className || e.textContent} out of sight`), ...hit.map((e) => `${e.textContent} overlaps`)]
+    })
+    assert.deepEqual(bad, [], where); await fits(page, where)
+  }
+  // The options open from a button, and close by a press beside them.
+  await tab(page, 'mates'); await page.click('#gear'); await page.locator('#hide').check(); await page.mouse.click(width / 2, 4)
+  assert.equal(await page.locator('#options').isVisible(), false); await page.waitForFunction(() => /Find the mate|mate/i.test(document.getElementById('status').textContent))
+  // Turned to a wide window, the settings are back in the page.
+  await page.setViewportSize({ width: 1200, height: 900 }); await page.locator('#hide').waitFor(); assert.ok(await page.locator('#hide').isChecked())
+  await page.context().close()
+}
 /** The app installed from your own server: it can be installed, opens a screen from its menu, and says when the Mac is away. */
 async function installs() {
   const page = await open({ viewport: { width: 375, height: 760 } }), c = page.context()
@@ -369,10 +399,10 @@ async function flash(options, name) {
   assert.ok(await page.locator('.sq.miss').count() >= 2); assert.deepEqual(await seen(page), want); await shot(page, `${name}-flash-wrong`)
   await own(page, 'Show my answer'); assert.equal((await seen(page)).board.length, 1)
   assert.deepEqual(await look('Same again'), want, 'the same position'); await put(page, want); await own(page, 'Check'); await says(page, /All right. The level stays/)
-  await page.selectOption('#mem-level', '40'); want = await look('Show the position'); assert.equal(size(want), 40)
+  await set(page, '#mem-level', '40'); want = await look('Show the position'); assert.equal(size(want), 40)
   await put(page, want); await shot(page, `${name}-flash-full`); await fits(page, 'flash'); await own(page, 'Check'); await says(page, /All right. You stay on level 40/)
-  await page.selectOption('#mem-seconds', '3'); await says(page, /You see 1 piece for 3 seconds/) // its own level
-  await page.reload(); await says(page, /for 3 seconds/); await page.selectOption('#mem-seconds', '1'); await says(page, /You see 40 pieces/)
+  await set(page, '#mem-seconds', '3'); await says(page, /You see 1 piece for 3 seconds/) // its own level
+  await page.reload(); await says(page, /for 3 seconds/); await set(page, '#mem-seconds', '1'); await says(page, /You see 40 pieces/)
   await tab(page, 'history'); await page.selectOption('#filter', 'flash') // other tests may use the same server
   await page.waitForFunction(() => document.querySelectorAll('#rows button').length >= 6); await page.locator('#rows button', { hasText: '40 pieces' }).first().click(); await says(page, /40 pieces in 1 s: All right/); assert.equal(size(await seen(page)), 40)
   await page.context().close()
@@ -389,9 +419,9 @@ async function follow(options, name) {
     await own(page, 'Same again'); await says(page, /Learn this/); await own(page, 'Hide it and listen'); await says(page, /^Build/)
     await put(page, want); await own(page, 'Hear the moves again'); await says(page, /^1 of/); await says(page, /^Build.*40 of 40/)
     await own(page, 'Check'); await says(page, /All right. The level stays/)
-    await page.selectOption('#mem-level', '2'); await says(page, /Learn this position/)
+    await set(page, '#mem-level', '2'); await says(page, /Learn this position/)
   }
-  await page.selectOption('#mem-voice', 'en'); await page.selectOption('#mem-answer', 'quiz')
+  await set(page, '#mem-voice', 'en'); await set(page, '#mem-answer', 'quiz')
   await own(page, 'Hide it and listen'); await says(page, /^1 of 2: (You|Opponent): /); await says(page, /^What is on/); await shot(page, `${name}-follow-quiz`)
   for (let i = 0; i < 3; i++) await own(page, 'Empty square').catch(() => {})
   await says(page, /squares right. Down to level 1/)
@@ -411,14 +441,14 @@ async function speaks() {
   const page = await open({})
   await page.addInitScript(() => {
     window.said = []
-    Object.defineProperty(window, 'speechSynthesis', { value: { getVoices: () => [{ lang: 'ja-JP', localService: true }, { lang: 'en-US', localService: true }], cancel() {}, speak(u) { said.push([u.lang, u.text]); setTimeout(() => u.onend(), 50) } } })
+    Object.defineProperty(window, 'speechSynthesis', { value: { getVoices: () => [{ lang: 'ja-JP', localService: true }, { lang: 'en-US', localService: true }], cancel() {}, speak(u) { said.push([u.lang, u.text]); setTimeout(() => u.onend(), 300) } } })
     window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text } set voice(v) { this.v = v } }
   })
   await page.reload(); await page.locator('.sq').first().waitFor()
-  await tab(page, 'follow'); await page.selectOption('#mem-level', '3'); await says(page, /Learn this/); await own(page, 'Hide it and listen'); await says(page, /^Build/)
+  await tab(page, 'follow'); await set(page, '#mem-level', '3'); await says(page, /Learn this/); await own(page, 'Hide it and listen'); await says(page, /^Build/)
   const ja = await page.evaluate(() => said.splice(0)); assert.equal(ja.length, 3); assert.ok(ja.every(([l, t]) => l === 'ja-JP' && /^(せんて|ごて)、[ぁ-ん、。]+$/.test(t)), JSON.stringify(ja))
   assert.equal(await page.locator('#advice').isVisible(), false)
-  await page.selectOption('#mem-voice', 'en'); await own(page, 'Hear the moves again'); await says(page, /^1 of 3: (You|Opponent)/); await says(page, /^Build/)
+  await set(page, '#mem-voice', 'en'); await own(page, 'Hear the moves again'); await says(page, /^1 of 3: (You|Opponent)/); await says(page, /^Build/)
   const en = await page.evaluate(() => said.splice(0)); assert.equal(en.length, 3); assert.ok(en.every(([l, t]) => l === 'en-US' && /^(You|Opponent), /.test(t)))
   await page.context().close()
 }
@@ -427,9 +457,9 @@ async function blind(options, name) {
   const page = await open(options)
   let asked, moves = []
   page.on('response', async (r) => { if (r.url().endsWith('/api/mate')) { asked = r.request().postDataJSON(); const v = await r.json().catch(() => null); if (v?.ok) moves = v.moves } })
-  await tab(page, 'blind'); await page.selectOption('#mem-look', '0'); await page.selectOption('#mem-voice', 'off')
+  await tab(page, 'blind'); await set(page, '#mem-look', '0'); await set(page, '#mem-voice', 'off')
   for (const n of [1, 2]) {
-    await page.selectOption('#length', String(n)); await says(page, new RegExp(`Mate in ${n} .*then hide it`)); await page.waitForFunction(() => document.querySelectorAll('.sq .piece').length)
+    await set(page, '#length', String(n)); await says(page, new RegExp(`Mate in ${n} .*then hide it`)); await page.waitForFunction(() => document.querySelectorAll('.sq .piece').length)
     const id = Number(/Puzzle (\d+)/.exec(await page.locator('#title').textContent())[1]), king = await page.locator('.sq[aria-label$="opponent\'s king"]').getAttribute('data-at'), before = await seen(page)
     await own(page, 'Hide the pieces'); await shot(page, `${name}-blind`)
     assert.equal(await page.locator('.sq .piece').count(), 0); assert.ok((await page.locator('.sq').evaluateAll((l) => l.map((b) => b.ariaLabel))).every((t) => /^\d[a-i]$/.test(t)))
@@ -445,7 +475,7 @@ async function blind(options, name) {
     }
     await says(page, /^Checkmate/); assert.ok(await page.locator('.sq .piece').count() > 5, 'the mate is shown')
   }
-  await page.selectOption('#mem-look', '5'); await says(page, /disappears after 5/); await page.waitForFunction(() => document.querySelectorAll('.sq .piece').length); await page.waitForFunction(() => !document.querySelectorAll('.sq .piece').length)
+  await set(page, '#mem-look', '5'); await says(page, /disappears after 5/); await page.waitForFunction(() => document.querySelectorAll('.sq .piece').length); await page.waitForFunction(() => !document.querySelectorAll('.sq .piece').length)
   await own(page, 'Answer'); await says(page, /That was the mate/); await fits(page, 'blind')
   await tab(page, 'mates'); await idle(page); assert.ok(await page.locator('.sq .piece').count() > 5)
   await page.context().close()
@@ -480,6 +510,7 @@ try {
   else await Promise.all([learn('sente', desk, 'desktop'), learn('gote', phone, 'phone'), game('sente', desk, 'desktop'), game('gote', phone, 'phone'), special(),
     allLines(desk, 'desktop'), allTraps(phone, 'phone'), mates(1, desk, 'desktop1'), mates(2, phone, 'phone'), mates(3, desk, 'desktop'),
     withAFriend(), keeps(phone, 'phone'), recorder(desk, 'desktop'), recorder(phone, 'phone'), installs(),
+    handy(390, 664), handy(393, 759), handy(375, 812), handy(844, 340), handy(667, 331),
     ...memory()])
   assert.deepEqual(errors.filter((e) => !/status of 503/.test(e)), [])
   console.log('browser test passed')
