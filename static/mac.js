@@ -16,6 +16,7 @@ async function connect(to) {
   if (!await choose('mac-sure')) return
   localStorage.setItem(KEY, to)
   $('mac-box').open = true
+  say('Connecting… If your browser asks whether this site may reach your local network, allow it: that is your own server.')
   sync()
 }
 /** From the link in the app on your server: #mac=https://… You are asked first, as anyone can make such a link. */
@@ -36,14 +37,17 @@ export async function sync() {
     do { // an empty list too, so that the page knows whether the server is there
       const part = []
       for (let size = 0; list.length && part.length < 200; part.push(list.shift())) { size += JSON.stringify(list[0]).length; if (size > 200000 && part.length) break }
-      const r = await fetch(`${to}/api/record`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ events: part }), credentials: 'omit', signal: AbortSignal.timeout(10000) })
+      const r = await fetch(`${to}/api/record`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ events: part }), credentials: 'omit', signal: AbortSignal.timeout(30000) })
       if (!r.ok) throw new Error(r.status)
       await local.sent(part, to)
     } while (list.length)
     if (address() === to) say(`Connected to ${new URL(to).host}. Everything here is saved there too.`)
   } catch {
     const n = (await local.unsent(to).catch(() => [])).length
-    if (address() === to) say(`${new URL(to).host} cannot be reached now. ${n ? 'What you play waits here and is sent later.' : 'Nothing is waiting.'} It needs Tailscale switched on, signed in as the owner.`)
+    // Chrome asks before a public site may reach a private network; without that permission nothing gets through.
+    const blocked = await navigator.permissions?.query({ name: 'local-network-access' }).then((p) => p.state === 'denied', () => false)
+    const why = blocked ? 'Your browser blocks it: allow local network access for this site in its settings, next to the address.' : 'It needs Tailscale switched on, signed in as the owner.'
+    if (address() === to) say(`${new URL(to).host} cannot be reached now. ${n ? 'What you play waits here and is sent later.' : 'Nothing is waiting.'} ${why}`)
     timer = setTimeout(sync, RETRY)
   } finally { busy = false; if (again) sync() }
 }
