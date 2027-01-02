@@ -45,8 +45,8 @@ export async function sync() {
   } catch {
     const n = (await local.unsent(to).catch(() => [])).length
     // Chrome asks before a public site may reach a private network; without that permission nothing gets through.
-    const blocked = await navigator.permissions?.query({ name: 'local-network-access' }).then((p) => p.state === 'denied', () => false)
-    const why = blocked ? 'Your browser blocks it: allow local network access for this site in its settings, next to the address.' : 'It needs Tailscale switched on, signed in as the owner.'
+    const blocked = await navigator.permissions?.query({ name: 'local-network-access' }).then((p) => p.state !== 'granted', () => false)
+    const why = blocked ? 'Your browser has to allow this site to reach your local network: say yes when it asks, or change it in the site settings next to the address. Tailscale has to be on too.' : 'It needs Tailscale switched on, signed in as the owner.'
     if (address() === to) say(`${new URL(to).host} cannot be reached now. ${n ? 'What you play waits here and is sent later.' : 'Nothing is waiting.'} ${why}`)
     timer = setTimeout(sync, RETRY)
   } finally { busy = false; if (again) sync() }
